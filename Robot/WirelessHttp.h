@@ -59,7 +59,7 @@ class Request {
   for(size_t j=0;j<length;++j)if(b[j]<32||b[j]>126)return false;
   // Explicit allowlist prevents network joystick/test commands and session changes.
   const char*allowed[]={"LINECFG ","LINESPEED ","LINEMOTOR "};
-  bool ok=!strcmp(b,"STOP")||!strcmp(b,"CLAIM")||!strcmp(b,"RELEASE")||!strcmp(b,"HEARTBEAT")||!strcmp(b,"MODE LINE");
+  bool ok=!strcmp(b,"PROFILE COURSE")||!strcmp(b,"PROFILE FASTER")||!strcmp(b,"STOP")||!strcmp(b,"CLAIM")||!strcmp(b,"RELEASE")||!strcmp(b,"HEARTBEAT")||!strcmp(b,"MODE LINE");
   for(auto a:allowed)if(!strncmp(b,a,strlen(a)))ok=true;
   if(!ok)return false;
   memcpy(out,b,length+1);return true;

@@ -6,6 +6,10 @@ int main(){
  char out[96];auto r=parse("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");assert(r.get("/"));
  auto post=[](std::string b){return parse("POST /command HTTP/1.1\r\nX-Robot-Control: 1\r\nContent-Length: "+std::to_string(b.size())+"\r\n\r\n"+b);};
  r=post("MODE LINE");assert(r.command(out)&&!strcmp(out,"MODE LINE"));
+ for(const char* profile:{"PROFILE COURSE","PROFILE FASTER"}){
+  r=post(profile);assert(r.command(out)&&!strcmp(out,profile));
+ }
+ r=post("PROFILE OTHER");assert(!r.command(out));
  r=post("DRIVE 255 255");assert(!r.command(out));r=post("CONFIG 255 255 1 0 20 10 1");assert(!r.command(out));
  r=parse("POST /command HTTP/1.1\r\nContent-Length: 9\r\n\r\nMODE LINE");assert(!r.command(out));
  r=post("STOP\nMODE LINE");assert(!r.command(out));

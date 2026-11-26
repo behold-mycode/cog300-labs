@@ -24,6 +24,21 @@ int main(){
  assert(wifi("MODE LINE",token));nowMs+=1500;serviceControlTimeout();
  assert(mode==MANUAL&&!motorDemandActive());
  assert(!wifi("LINESPEED 300 250 250 125",token));
+ // Both presets restore the course calibration, including after custom tuning.
+ assert(wifi("CLAIM"));token=wirelessControlToken();
+ assert(wifi("LINECFG 220 40",token));
+ assert(wifi("LINEMOTOR 350 150 2 3 99",token));
+ assert(!wifi("PROFILE FASTER",token+1));
+ assert(wifi("MODE LINE",token));
+ assert(wifi("PROFILE FASTER",token));
+ assert(mode==MANUAL && !motorDemandActive() && wirelessControlToken()==token);
+ assert(lineFollower.config.cruiseSpeed==170 && lineFollower.config.turnSpeed==132);
+ assert(lineFollower.config.correctionSpeed==95 && lineFollower.config.captureSpeed==79);
+ assert(lineWheels.cruise==98 && lineWheels.minimum==0 && lineWheels.startPower==61);
+ assert(lineWheels.referenceSpeed==200 && lineWheels.feedForwardOffset==18.82f);
+ assert(lineWheels.kp==.2353f && lineWheels.ki==.5647f);
+ assert(wifi("PROFILE COURSE",token) && lineFollower.config.cruiseSpeed==142);
+ assert(wifi("RELEASE",token));
  // Changing odometry scale resets its coordinate origin, so a viewer must
  // receive a new epoch rather than draw a line back to zero.
  command("HELLO");auto epoch=odometryEpoch;

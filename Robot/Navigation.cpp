@@ -186,6 +186,15 @@ void serviceObservation() {
   Serial.print(',');Serial.print(motorLeft);Serial.print(',');Serial.print(motorRight);Serial.print(',');Serial.print(odometry.configured?1:0);reportWallTrace();
 }
 
+void applyCourseProfile(bool faster) {
+  // Restore the complete profile even if custom sliders have changed the
+  // reference PWM or offset to values incompatible with the saved pair.
+  configureLineSpeeds(faster ? 170 : 142, 132, 95, 79);
+  lineWheels.cruise = 98;
+  lineWheels.minimum = 0;
+  configureLineMotor(200, 18.82f, .2353f, .5647f, 61);
+}
+
 bool configureLineDrive(int cruise,int minimum){
   if(cruise<=lineWheels.feedForwardOffset)return false;
   stopRobot();lineWheels.cruise=cruise;lineWheels.minimum=minimum;return true;

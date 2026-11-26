@@ -24,3 +24,7 @@ The wheel controller uses PI feedback. Its full-precision float values were chec
 After flashing the exact original image, its runtime speed and reference PWM must be reapplied while stopped: `LINESPEED 142 132 95 79` and `LINECFG 98 0`. The subsequent preset firmware applies these values automatically at boot.
 
 Original firmware SHA-256: `4147261c93c9be2e1909b8d40fce9b95ee9eb372959b1ba32e8924cd49e6cb92`
+
+## Wi-Fi presets
+
+After taking Wi-Fi control, open Driving controls and select **Course · 142 mm/s** or **Faster · 170 mm/s**. Applying either preset stops the car and restores the motor tuning above. Start line following separately. The faster trial raises the straight-line target by about 20 percent. Turn, correction and recovery targets stay at the course values. A power cycle restores Course.

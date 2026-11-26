@@ -33,6 +33,8 @@ with sync_playwright() as p:
         if cmd=='CLAIM': state.update(token=123,owner='Wi-Fi')
         elif cmd=='STOP' or cmd=='RELEASE': state.update(token=0,owner='none',mode='MANUAL',state='STOPPED')
         elif cmd and req.headers.get('x-robot-token')!=str(state['token']): ok=False
+        elif cmd in ('PROFILE COURSE','PROFILE FASTER'):
+            state.update(mode='MANUAL',state='STOPPED',tune=[170 if cmd.endswith('FASTER') else 142,132,95,79,200,18.82,.2353,.5647,61,98,0])
         elif cmd=='MODE LINE':state.update(mode='LINE',state='LINE_FOLLOW')
         elif cmd and cmd.startswith('LINESPEED'):state['tune'][:4]=list(map(float,cmd.split()[1:]))
         state['ms']+=250
@@ -113,6 +115,10 @@ with sync_playwright() as p:
     # Lost request revokes the page's ownership instead of automatically claiming.
     page.get_by_role('button',name='Take Wi-Fi control').click()
     expect(page.get_by_role('button',name='Start line following')).to_be_enabled()
+    for button,speed in [('#fastPreset',170),('#coursePreset',142)]:
+        page.locator(button).click()
+        expect(page.locator('#applied')).to_contain_text(f'driving {speed} mm/s')
+        expect(page.locator('#drive0')).to_have_value(str(speed))
     page.route(base+'/command',lambda r:r.abort() if r.request.post_data=='HEARTBEAT' else route(r))
     expect(page.locator('#message')).to_contain_text('Connection lost',timeout=4000)
     expect(page.get_by_role('button',name='Start line following')).to_be_disabled()
