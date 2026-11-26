@@ -1,0 +1,26 @@
+# Course-completing line follower
+
+The car completed the physical course on November 26 with the November 18 direct follower (9569b34) and the LOW-tape startup fix. The exact pre-preset firmware image is saved alongside this file as `Course-complete original UNO R4 WiFi.bin`. It contains the robot's Wi-Fi credentials and is kept local. The tagged source uses the ignored local WirelessSecrets.h at build time.
+
+## Settings captured from the stopped car
+
+| Setting | Course run |
+|---|---:|
+| Straight speed | 142 mm/s |
+| Recovery speed | 132 mm/s |
+| Outside correction speed | 95 mm/s |
+| Inside correction speed | 79 mm/s |
+| Reference PWM / minimum PWM | 98 / 0 |
+| Motor reference speed | 200 mm/s |
+| Feed-forward offset | 18.82 PWM |
+| Proportional / integral gain | 0.2353 / 0.5647 |
+| Launch PWM | 61 |
+| Tape polarity | LOW |
+| Motor settings (power, minimum, invert A, invert B) | 255, 255, 1, 0 |
+| Follow and wall distances | 20 cm, 10 cm |
+
+The wheel controller uses PI feedback. Its full-precision float values were checked in board RAM. The installed hardware geometry and encoder configuration are in Robot/HardwareProfile.h and Robot/AutoSetup.cpp. Encoder distance uses a 65 mm wheel and 40 edges per revolution, with 130 mm wheel spacing. No new wheel or sensor calibration was performed.
+
+After flashing the exact original image, its runtime speed and reference PWM must be reapplied while stopped: `LINESPEED 142 132 95 79` and `LINECFG 98 0`. The subsequent preset firmware applies these values automatically at boot.
+
+Original firmware SHA-256: `4147261c93c9be2e1909b8d40fce9b95ee9eb372959b1ba32e8924cd49e6cb92`

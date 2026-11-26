@@ -6,6 +6,7 @@ void setup() {
   setupSensor();
   setupLine();
   Serial.begin(115200);
+  lineTapeLevel=0; // Installed sensors read LOW over tape. Saved calibration may override this.
   configureHardware(hardware::CAR);loadCalibration();setupStandalone();setupWireless();
   // Eight-cell PI calibration in actual PWM units; full 0..255 output available.
   #if ROBOT_EIGHT_CELL_PROFILE
