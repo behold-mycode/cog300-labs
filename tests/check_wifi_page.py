@@ -35,6 +35,7 @@ with sync_playwright() as p:
         elif cmd and req.headers.get('x-robot-token')!=str(state['token']): ok=False
         elif cmd in ('PROFILE COURSE','PROFILE FASTER'):
             state.update(mode='MANUAL',state='STOPPED',tune=[170 if cmd.endswith('FASTER') else 142,158 if cmd.endswith('FASTER') else 132,114 if cmd.endswith('FASTER') else 95,95 if cmd.endswith('FASTER') else 79,200,18.82,.2353,.5647,61,98,0])
+        elif cmd=='EXITTEST 25':state.update(mode='EXIT_TEST',state='EXIT_SEEK_LINE')
         elif cmd=='MODE LINE':state.update(mode='LINE',state='LINE_FOLLOW')
         elif cmd and cmd.startswith('LINESPEED'):
             values=list(map(float,cmd.split()[1:]))
@@ -115,6 +116,9 @@ with sync_playwright() as p:
     # Lost request revokes the page's ownership instead of automatically claiming.
     page.get_by_role('button',name='Take Wi-Fi control').click()
     expect(page.get_by_role('button',name='Start line following')).to_be_enabled()
+    page.locator('#exitRadius').fill('25')
+    page.get_by_role('button',name='Start maze exit test').click()
+    expect(page.locator('#exitState')).to_have_text('EXIT_SEEK_LINE')
     for button,speed in [('#fastPreset',170),('#coursePreset',142)]:
         page.locator(button).click()
         expect(page.locator('#applied')).to_contain_text(f'driving {speed} mm/s')

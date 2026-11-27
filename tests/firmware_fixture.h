@@ -11,6 +11,7 @@
 #include "../Robot/MapTelemetry.cpp"
 #include "../Robot/WallMode.cpp"
 #include "../Robot/Navigation.cpp"
+#include "../Robot/MazeExitTest.cpp"
 #include "../Robot/Protocol.cpp"
 #include "../Robot/Persistence.cpp"
 #include "../Robot/AutoSetup.cpp"
