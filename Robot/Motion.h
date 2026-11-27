@@ -27,20 +27,31 @@ class Motion {
 // Detect commanded-but-stalled wheels separately, including during translation.
 class ProgressGuard {
  public:
-  void reset() { leftActive=rightActive=false; }
+  void reset() {left=Wheel();right=Wheel();}
   bool check(const Pose& p,Drive actual,uint32_t now,uint32_t deadline) {
-    bool leftOk=wheel(p.left,actual.left,now,deadline,leftActive,lastL,timeL);
-    bool rightOk=wheel(p.right,actual.right,now,deadline,rightActive,lastR,timeR);
-    return leftOk&&rightOk;
+    left.update(p.left,actual.left,now);
+    right.update(p.right,actual.right,now);
+    return (!left.direction || left.quietMs(now)<deadline) &&
+           (!right.direction || right.quietMs(now)<deadline);
   }
-  uint32_t leftQuietMs(uint32_t now) const {return leftActive?now-timeL:0;}
-  uint32_t rightQuietMs(uint32_t now) const {return rightActive?now-timeR:0;}
+  uint32_t leftQuietMs(uint32_t now) const {return left.quietMs(now);}
+  uint32_t rightQuietMs(uint32_t now) const {return right.quietMs(now);}
+  bool leftMoved() const {return left.moved;}
+  bool rightMoved() const {return right.moved;}
  private:
-  bool leftActive=false,rightActive=false;float lastL=0,lastR=0;uint32_t timeL=0,timeR=0;
-  static bool wheel(float position,int command,uint32_t now,uint32_t deadline,bool& active,float& last,uint32_t& stamp) {
-    if(!command) { active=false;return true; }
-    if(!active || position!=last) { active=true;last=position;stamp=now; }
-    return (uint32_t)(now-stamp)<deadline;
-  }
+  struct Wheel {
+    float position=0;
+    uint32_t since=0;
+    int direction=0;
+    bool sampled=false,moved=false;
+    void update(float current,int command,uint32_t now) {
+      const bool tick=sampled && current!=position;
+      if(command!=direction || !command)moved=false;
+      if(command && tick)moved=true;
+      if(!command || command!=direction || tick)since=now;
+      position=current;direction=command;sampled=true;
+    }
+    uint32_t quietMs(uint32_t now) const {return direction?now-since:0;}
+  } left,right;
 };
 }

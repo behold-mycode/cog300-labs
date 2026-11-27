@@ -123,6 +123,12 @@ int main() {
     advanceAt(traveled,0,90);
   }
   assert(!strcmp(navigationState,"OBJECT_SURVEY_TURN"));
+  assert(motorLeft==-245 && motorRight==245);
+  // Establish the applied PWM interval, then move only the left encoder.
+  nowMs+=20;serviceNavigation();serviceMotor();
+  odometry.pose.left-=odometry.leftScale;
+  nowMs+=20;serviceNavigation();serviceMotor();
+  assert(abs(motorLeft)<245 && motorRight>=245);
   int peak=0;
   for(int j=0;j<90 && mode==ARENA_SEARCH;++j){
     if(j%10==0)assert(send("HEARTBEAT",token));
@@ -130,8 +136,8 @@ int main() {
     serviceNavigation();serviceMotor(); // Both encoders stay still under commanded pivot power.
     if(abs(motorLeft)>peak)peak=abs(motorLeft);
   }
-  assert(peak>=105 && mode==MANUAL && !motorDemandActive());
-  assert(strstr(navigationState,"OBJECT_SURVEY_TURN_STALL_BOTH_PWM_")==navigationState);
+  assert(peak==255 && mode==MANUAL && !motorDemandActive());
+  assert(strstr(navigationState,"OBJECT_SURVEY_TURN_STALL_RIGHT_PWM_")==navigationState);
   assert(send("RADAR SCAN",token));
   for(int j=0;j<12;++j) {
     if(j%4==0) assert(send("HEARTBEAT",token));

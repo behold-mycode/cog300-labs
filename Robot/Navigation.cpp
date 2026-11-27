@@ -262,17 +262,21 @@ void lineWirelessStatus(char* out,size_t size){
   lineWheels.referenceSpeed,lineWheels.feedForwardOffset,lineWheels.kp,lineWheels.ki,lineWheels.startPower,lineWheels.cruise,lineWheels.minimum);
 }
 
-static int pivotBreakaway(int pwm,uint32_t quietMs) {
-  if(!pwm || quietMs<200)return pwm;
-  const int floor=61+(int)(((quietMs-200<500)?quietMs-200:500)*44/500);
+static int pivotBreakaway(int pwm,float measuredSpeed,bool moved,uint32_t quietMs) {
+  // Apply breakaway torque until this wheel's first encoder edge. If it
+  // sticks again, allow 250 ms between edges before repeating the boost.
+  const uint32_t retryDelay=moved?250:0;
+  if(!pwm || pwm*measuredSpeed>0 || quietMs<retryDelay)return pwm;
+  const int floor=quietMs-retryDelay>=200?255:245;
   return abs(pwm)>=floor?pwm:(pwm>0?floor:-floor);
 }
 void driveArenaWheels(float left, float right,bool pivot) {
-  auto power=lineWheels.step({left,right},lineInput(),settings.power);
+  const auto input=lineInput();
+  auto power=lineWheels.step({left,right},input,settings.power);
   if(pivot){
     const auto now=millis();
-    power.left=pivotBreakaway(power.left,progress.leftQuietMs(now));
-    power.right=pivotBreakaway(power.right,progress.rightQuietMs(now));
+    power.left=pivotBreakaway(power.left,input.leftSpeed,progress.leftMoved(),progress.leftQuietMs(now));
+    power.right=pivotBreakaway(power.right,input.rightSpeed,progress.rightMoved(),progress.rightQuietMs(now));
   }
   requestMotor(power.left,power.right);
 }
