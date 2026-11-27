@@ -107,4 +107,4 @@ void serviceArenaSearch();
 void radarWirelessStatus(char* out,size_t size);
 bool radarStartBench();
 void serviceBench();
-void driveArenaWheels(float left, float right);
+void driveArenaWheels(float left, float right,bool pivot);

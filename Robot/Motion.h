@@ -29,9 +29,12 @@ class ProgressGuard {
  public:
   void reset() { leftActive=rightActive=false; }
   bool check(const Pose& p,Drive actual,uint32_t now,uint32_t deadline) {
-    return wheel(p.left,actual.left,now,deadline,leftActive,lastL,timeL)&&
-           wheel(p.right,actual.right,now,deadline,rightActive,lastR,timeR);
+    bool leftOk=wheel(p.left,actual.left,now,deadline,leftActive,lastL,timeL);
+    bool rightOk=wheel(p.right,actual.right,now,deadline,rightActive,lastR,timeR);
+    return leftOk&&rightOk;
   }
+  uint32_t leftQuietMs(uint32_t now) const {return leftActive?now-timeL:0;}
+  uint32_t rightQuietMs(uint32_t now) const {return rightActive?now-timeR:0;}
  private:
   bool leftActive=false,rightActive=false;float lastL=0,lastR=0;uint32_t timeL=0,timeR=0;
   static bool wheel(float position,int command,uint32_t now,uint32_t deadline,bool& active,float& last,uint32_t& stamp) {

@@ -1,3 +1,4 @@
+#define ROBOT_EIGHT_CELL_PROFILE 1
 #define ARDUINO_UNOR4_WIFI
 #include "firmware_fixture.h"
 #include <string>
@@ -10,17 +11,34 @@ static bool send(const char* text,uint32_t token=0) {
 // state machines without invoking real motors.
 static void advanceAt(float path,int mask,int rangeCm,unsigned elapsed=100) {
   nowMs+=elapsed;tape(mask^7);
-  odometry.pose.path=odometry.pose.x=odometry.pose.left=odometry.pose.right=path;
+  auto& pose=odometry.pose;
+  if(motorLeft*motorRight<0)pose.heading+=motorRight>0?.05f:-.05f;
+  pose.path=pose.x=path;
+  pose.left=path-pose.heading*odometry.track*.5f;
+  pose.right=path+pose.heading*odometry.track*.5f;
   acceptReading(0,rangeCm,rangeCm>0 ? rangeCm*58 : 0);
   serviceNavigation();serviceMotor();
 }
 
-// Confirm a centred 18 cm target while the chassis stays still.
+// Ray from the mounted sonar to a flat target in world coordinates.
+static float faceRange(float x,float halfWidth) {
+  const float h=odometry.pose.heading;
+  const float angle=h+radarBearing()*maze::PI_F/180;
+  if(fabsf(cosf(angle))<.001f)return INFINITY;
+  const float t=(x-hardware::CAR.frontSonar*cosf(h))/cosf(angle);
+  const float y=hardware::CAR.frontSonar*sinf(h)+t*sinf(angle);
+  return t>0 && fabsf(y)<=halfWidth?t:INFINITY;
+}
+static int scene(float frontGap,float frontHalfWidth,bool rear=false){
+  float range=fminf(900,faceRange(hardware::CAR.frontSonar+frontGap,frontHalfWidth));
+  if(rear)range=fminf(range,faceRange(-hardware::CAR.frontSonar-380,100));
+  return int(lroundf(range/10));
+}
 static void startFinalApproach(uint32_t token,float path) {
   tape(7);assert(send("ARENA 30",token));
-  for(int j=0;j<180 && search.state==arena::Search::SCAN;++j) {
+  for(int j=0;j<1400 && mode==ARENA_SEARCH && search.state!=arena::Search::TOUCH;++j) {
     if(j%5==0)assert(send("HEARTBEAT",token));
-    advanceAt(path,0,abs(radarBearing())<=20?18:90);
+    advanceAt(path,0,scene(180,65));
   }
   assert(search.state==arena::Search::TOUCH);
 }
@@ -33,13 +51,21 @@ int main() {
   assert(send("ARENA 30",token)); // Already inside: first action is the stationary scan.
   assert(mode==ARENA_SEARCH && search.state==arena::Search::SCAN && radarBearing()==-60);
   assert(!motorDemandActive());
-  // At 32 cm, the centred target spans a wider physical contour than
-  // the narrower distractor at 26 cm. The background is a continuous wall.
+  // First complete all six views. A wider object starts behind the chassis.
+  int surveyMask=0;
+  for(int j=0;j<1500 && mode==ARENA_SEARCH && !plotLock[1];++j){
+    if(j%5==0)assert(send("HEARTBEAT",token));
+    if(!strncmp(navigationState,"OBJECT_SURVEY_",14) && navigationState[14]>='1' && navigationState[14]<='6')
+      surveyMask|=1<<(navigationState[14]-'1');
+    advanceAt(0,0,scene(320,50,true));
+  }
+  assert(surveyMask==63 && plotLock[1] && cosf(odometry.pose.heading)<-.95f);
+  assert(send("ARENA 30",token));
   float traveled=0;
-  for(int j=0;j<500 && mode==ARENA_SEARCH;++j) {
+  for(int j=0;j<1500 && mode==ARENA_SEARCH;++j) {
     if(j%5==0) assert(send("HEARTBEAT",token));
-    int angle=radarBearing();
-    int cm=fabsf(tanf(angle*maze::PI_F/180)*(320-traveled))<=87 ? int(lroundf(32-traveled/10)) : (angle>=40 && angle<=50) ? 26 : 90;
+    int cm=scene(320-traveled,75);
+    if(traveled>=305)cm=-1;
     if (motorLeft>0 && motorRight>0)
       traveled+=4;
     advanceAt(traveled,0,cm);
@@ -84,13 +110,28 @@ int main() {
     assert(!motorDemandActive());
   }
   assert(mode==MANUAL && !strcmp(navigationState,"OBJECT_START_ON_BOUNDARY"));
-  assert(send("ARENA 0",token));
-  for(int j=0;j<150 && mode==ARENA_SEARCH;++j) {
+  assert(send("ARENA 30",token));
+  for(int j=0;j<1400 && mode==ARENA_SEARCH;++j) {
     if(j%5==0) assert(send("HEARTBEAT",token));
     advanceAt(traveled,0,-1);
-    assert(!motorDemandActive());
+    assert(!(motorLeft>0 && motorRight>0));
   }
   assert(mode==MANUAL && !strcmp(navigationState,"OBJECT_NO_VALID_SONAR"));
+  assert(send("ARENA 30",token));
+  for(int j=0;j<180 && !motorDemandActive();++j){
+    if(j%5==0)assert(send("HEARTBEAT",token));
+    advanceAt(traveled,0,90);
+  }
+  assert(!strcmp(navigationState,"OBJECT_SURVEY_TURN"));
+  int peak=0;
+  for(int j=0;j<90 && mode==ARENA_SEARCH;++j){
+    if(j%10==0)assert(send("HEARTBEAT",token));
+    nowMs+=20;acceptReading(0,90,90*58);
+    serviceNavigation();serviceMotor(); // Both encoders stay still under commanded pivot power.
+    if(abs(motorLeft)>peak)peak=abs(motorLeft);
+  }
+  assert(peak>=105 && mode==MANUAL && !motorDemandActive());
+  assert(strstr(navigationState,"OBJECT_SURVEY_TURN_STALL_BOTH_PWM_")==navigationState);
   assert(send("RADAR SCAN",token));
   for(int j=0;j<12;++j) {
     if(j%4==0) assert(send("HEARTBEAT",token));

@@ -23,7 +23,7 @@ class Search {
     entry=i.pose;surveyHeading=i.pose.heading;framed=false;obstacleRange=INFINITY;started=i.now;headings=1;views=retries=0;locked=false;
     for(auto& s:history)s.count=0;
     slot=0;hasTraversed=followRoute=false;
-    scan(i,DISCOVER,-60,60,5);
+    startSurvey(i);
   }
   wall::Speeds step(const wall::Config& c,const wall::Input& i,uint8_t tape,const SensorReading& r){
     if(state==IDLE||state==FAULT||state==DONE)return {};
@@ -55,8 +55,9 @@ class Search {
     auto speeds=turn.step(turnConfig,i);
     if(turn.failed){fail("OBJECT_PIVOT_DRIFT");return {};}
     if(turn.done){
-      if(turningInward){turningInward=false;edgeHits=0;}
-      if(afterTurn==CORRIDOR||afterTurn==VIEW)scan(i,afterTurn,-60,60,5);
+      if(turningInward){turningInward=false;edgeHits=0;startSurvey(i);return {};}
+      if(afterTurn==SURVEY)surveySweep(i);
+      else if(afterTurn==CORRIDOR||afterTurn==VIEW)scan(i,afterTurn,-60,60,5);
       else if(afterTurn==VERIFY)trackScan(c,i);
       else scan(i,DISCOVER,-60,60,5);
       return {};
@@ -78,12 +79,16 @@ class Search {
   float lastTouchProgress=0;
   uint32_t touchProgressAt=0;
   bool sawNearEcho=false;
-  enum Purpose {DISCOVER,VERIFY,CORRIDOR,VIEW,RESCAN};
+  enum Purpose {SURVEY,DISCOVER,VERIFY,CORRIDOR,VIEW,RESCAN};
   struct Sweep {
     maze::Pose pose; uint32_t stamp=0;
     float cs=1,sn=0;int16_t mm[61]; int first=0,spacing=5,count=0;
   } history[5];
   struct Candidate {float bearing=0,range=0,width=0,span=0;};
+  static constexpr int surveyViews=6;
+  int surveyIndex=0;
+  float widestSurveyWidth=0;
+  bool surveyHasReading=false,confirmSurveyWidth=false;
   int slot=0,lastAngle=0,segment=0,headings=0,views=0,retries=0;
   uint16_t sweepId=0;
   uint32_t started=0,aimed=0,sequence=0,motionAt=0,evidenceAt=0,lastLock=0,traversedAt=0;
@@ -157,6 +162,16 @@ class Search {
     }
     fail("OBJECT_EDGE_NO_CHECKED_TURN");return {};
   }
+  void surveySweep(const wall::Input& i){
+    static const char* const labels[]={"OBJECT_SURVEY_1_OF_6","OBJECT_SURVEY_2_OF_6","OBJECT_SURVEY_3_OF_6",
+                                       "OBJECT_SURVEY_4_OF_6","OBJECT_SURVEY_5_OF_6","OBJECT_SURVEY_6_OF_6"};
+    scan(i,SURVEY,-60,60,2);
+    reason=labels[surveyIndex];
+  }
+  void startSurvey(const wall::Input& i){
+    surveyIndex=0;widestSurveyWidth=0;surveyHasReading=false;confirmSurveyWidth=false;
+    surveyHeading=i.pose.heading;surveySweep(i);
+  }
   void scan(const wall::Input& i,Purpose p,int first,int last,int spacing){
     slot=(slot+1)%5;
     Sweep& s=history[slot];s.count=0;s.first=first;s.spacing=spacing;s.pose=i.pose;s.stamp=i.now;
@@ -199,7 +214,8 @@ class Search {
     if(angle+s.spacing<=lastAngle){aimed=i.now;radarAim(angle+s.spacing);return;}
     bool hasReading=false;
     for(int j=0;j<s.count;++j) if(s.mm[j]!=-2) {hasReading=true;break;}
-    if(!hasReading){fail("OBJECT_NO_VALID_SONAR");return;}
+    if(purpose==SURVEY)surveyHasReading|=hasReading;
+    else if(!hasReading){fail("OBJECT_NO_VALID_SONAR");return;}
     if(purpose==CORRIDOR){planDrive(c,i);return;}
     if(purpose==VIEW){chooseView(c,i);return;}
     identify(c,i);
@@ -224,6 +240,7 @@ class Search {
     scan(i,VERIFY,first,last,2);
   }
   void reacquire(const wall::Input& i){
+    if(confirmSurveyWidth && !locked){startSurvey(i);return;}
     if(++retries>2){fail("OBJECT_REACQUISITION_EXHAUSTED");return;}
     scan(i,locked?RESCAN:VIEW,-60,60,5);
   }
@@ -254,8 +271,8 @@ class Search {
       float allowance=purpose!=VERIFY?range*s.spacing*rad:0;
       if((locked||purpose==VERIFY)&&(fabsf(x.bearing-predicted)>8||
           fabsf(range-distance)>fmaxf(35,.10f*distance)))continue;
-      if(locked&&fabsf(lastWidth-x.width)>fmaxf(18,.25f*lastWidth)+allowance)continue;
-      if (purpose==DISCOVER && !locked) {
+      if((locked||(confirmSurveyWidth&&purpose==VERIFY))&&fabsf(lastWidth-x.width)>fmaxf(18,.25f*lastWidth)+allowance)continue;
+      if ((purpose==SURVEY||purpose==DISCOVER) && !locked) {
         if (!matches) {chosen=x;matches=1;continue;}
         Candidate other=x;
         if (x.width>chosen.width) {other=chosen;chosen=x;}
@@ -266,15 +283,34 @@ class Search {
         ++matches;chosen=x;
       }
     }
+    if(purpose==SURVEY){
+      if(matches && chosen.width>widestSurveyWidth){
+        widestSurveyWidth=chosen.width;
+        remember(c,i,chosen);
+      }
+      if(++surveyIndex<surveyViews){
+        const float next=surveyHeading+surveyIndex*(2*maze::PI_F/surveyViews);
+        pivot(c,i,maze::wrap(next-i.pose.heading)/rad,SURVEY);
+        return;
+      }
+      if(!surveyHasReading){fail("OBJECT_NO_VALID_SONAR");return;}
+      if(!widestSurveyWidth){scan(i,VIEW,-60,60,5);return;}
+      confirmSurveyWidth=true;
+      const float bearing=maze::wrap(atan2f(targetY-i.pose.y,targetX-i.pose.x)-i.pose.heading);
+      if(fabsf(bearing)>c.angleTolerance)pivot(c,i,bearing/rad,VERIFY);
+      else trackScan(c,i);
+      return;
+    }
     if(matches==1&&!occluded){
       if(purpose==DISCOVER||purpose==RESCAN){
         if(!locked)remember(c,i,chosen);
         trackScan(c,i);return;
       }
-      remember(c,i,chosen);locked=true;lastLock=i.now;
+      remember(c,i,chosen);locked=true;confirmSurveyWidth=false;lastLock=i.now;
       radarLock((int)lroundf(chosen.bearing),(int)lroundf(chosen.range),(int)lroundf(chosen.width));
       float centreBearing=maze::wrap(atan2f(targetY-i.pose.y,targetX-i.pose.x)-i.pose.heading)/rad;
-      if(fabsf(chosen.bearing)>(hasTraversed?7:fmaxf(3,.5f*c.angleTolerance/rad))){
+      if(fabsf(chosen.bearing)>(hasTraversed?7:fmaxf(3,.5f*c.angleTolerance/rad)) &&
+         fabsf(centreBearing)*rad>fmaxf(.035f,c.angleTolerance*.5f)){
         pivot(c,i,centreBearing,VERIFY);return;
       }
       detour=false;
@@ -400,7 +436,7 @@ class Search {
   void pivot(const wall::Config& c,const wall::Input& i,float degrees,Purpose next){
     if(!footprint(c,i,0,0,true,evidenceAt)){fail("OBJECT_PIVOT_CLEARANCE_REQUIRED");return;}
     motionAt=i.now;motionPose=i.pose;followRoute=false;afterTurn=next;
-    turn.begin(degrees*rad,i.pose);state=PIVOT;reason="OBJECT_CHECKED_PIVOT";radarAim(0);
+    turn.begin(degrees*rad,i.pose);state=PIVOT;reason=next==SURVEY?"OBJECT_SURVEY_TURN":"OBJECT_CHECKED_PIVOT";radarAim(0);
   }
   void chooseView(const wall::Config& c,const wall::Input& i){
     if(views>=2){fail("OBJECT_VIEWPOINTS_EXHAUSTED");return;}

@@ -126,5 +126,5 @@ void serviceArenaSearch() {
     awaitingFirstMove=false;
   }
   navigationState=search.reason;
-  driveArenaWheels(speed.left,speed.right);
+  driveArenaWheels(speed.left,speed.right,search.state==arena::Search::PIVOT);
 }

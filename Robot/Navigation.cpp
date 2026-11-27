@@ -120,6 +120,14 @@ void serviceNavigation() {
   if(feedbackReady() && !progress.check(odometry.pose,
       {(int8_t)(motorLeft>0?1:motorLeft<0?-1:0),(int8_t)(motorRight>0?1:motorRight<0?-1:0)},
       millis(),navigationConfig.stallMs)) {
+    if(mode==ARENA_SEARCH){
+      static char stallReason[96];
+      const bool left=progress.leftQuietMs(millis())>=navigationConfig.stallMs;
+      const bool right=progress.rightQuietMs(millis())>=navigationConfig.stallMs;
+      snprintf(stallReason,sizeof(stallReason),"%s_STALL_%s_PWM_%d_%d",navigationState,
+               left&&right?"BOTH":left?"LEFT":"RIGHT",motorLeft,motorRight);
+      stopRobot();navigationState=stallReason;return;
+    }
     if(mode==WALL_MAZE)wallNavigator.fail("ENCODER_STALL");else explorer.fail("ENCODER_STALL");stopRobot();navigationState="ENCODER_STALL";return;
   }
   if(mode==RADAR_SCAN){serviceBench();return;}
@@ -254,7 +262,17 @@ void lineWirelessStatus(char* out,size_t size){
   lineWheels.referenceSpeed,lineWheels.feedForwardOffset,lineWheels.kp,lineWheels.ki,lineWheels.startPower,lineWheels.cruise,lineWheels.minimum);
 }
 
-void driveArenaWheels(float left, float right) {
+static int pivotBreakaway(int pwm,uint32_t quietMs) {
+  if(!pwm || quietMs<200)return pwm;
+  const int floor=61+(int)(((quietMs-200<500)?quietMs-200:500)*44/500);
+  return abs(pwm)>=floor?pwm:(pwm>0?floor:-floor);
+}
+void driveArenaWheels(float left, float right,bool pivot) {
   auto power=lineWheels.step({left,right},lineInput(),settings.power);
+  if(pivot){
+    const auto now=millis();
+    power.left=pivotBreakaway(power.left,progress.leftQuietMs(now));
+    power.right=pivotBreakaway(power.right,progress.rightQuietMs(now));
+  }
   requestMotor(power.left,power.right);
 }
