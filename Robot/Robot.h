@@ -46,6 +46,7 @@ extern const char* navigationState;
 float lineSensorOffset();
 void armBatteryLine();void serviceBatteryLine();
 bool configureLineDrive(int cruise,int minimum);
+void configureCoursePace(float pace, bool keepRunning);
 void applyCourseProfile(bool faster);
 void reportLineControl();void reportLineTuning();
 void configureLineSpeeds(float cruise,float turn,float correction,float capture,bool keepRunning=false);

@@ -186,10 +186,17 @@ void serviceObservation() {
   Serial.print(',');Serial.print(motorLeft);Serial.print(',');Serial.print(motorRight);Serial.print(',');Serial.print(odometry.configured?1:0);reportWallTrace();
 }
 
+void configureCoursePace(float pace, bool keepRunning) {
+  const float scale = pace / 142.f;
+  const float recovery = fminf(400.f, fmaxf(30.f, roundf(132.f * scale)));
+  const float outside = fmaxf(30.f, roundf(95.f * scale));
+  configureLineSpeeds(pace, recovery, outside, roundf(79.f * scale), keepRunning);
+}
+
 void applyCourseProfile(bool faster) {
   // Restore the complete profile even if custom sliders have changed the
   // reference PWM or offset to values incompatible with the saved pair.
-  configureLineSpeeds(faster ? 170 : 142, 132, 95, 79);
+  configureCoursePace(faster ? 170 : 142, false);
   lineWheels.cruise = 98;
   lineWheels.minimum = 0;
   configureLineMotor(200, 18.82f, .2353f, .5647f, 61);

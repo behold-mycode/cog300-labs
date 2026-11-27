@@ -27,4 +27,4 @@ Original firmware SHA-256: `4147261c93c9be2e1909b8d40fce9b95ee9eb372959b1ba32e89
 
 ## Wi-Fi presets
 
-After taking Wi-Fi control, open Driving controls and select **Course · 142 mm/s** or **Faster · 170 mm/s**. Applying either preset stops the car and restores the motor tuning above. Start line following separately. The faster trial raises the straight-line target by about 20 percent. Turn, correction and recovery targets stay at the course values. A power cycle restores Course.
+After taking Wi-Fi control, use the controls below Start to select **Course · 142 mm/s** or **Faster · 170 mm/s**. Applying either preset stops the car and restores the motor tuning above. Start line following separately. The faster trial targets 170 mm/s on straights, 114/95 mm/s on the outside/inside wheels in a bend, and 158 mm/s in recovery. The custom driving-speed slider also scales these targets together. A power cycle restores Course.

@@ -34,9 +34,11 @@ with sync_playwright() as p:
         elif cmd=='STOP' or cmd=='RELEASE': state.update(token=0,owner='none',mode='MANUAL',state='STOPPED')
         elif cmd and req.headers.get('x-robot-token')!=str(state['token']): ok=False
         elif cmd in ('PROFILE COURSE','PROFILE FASTER'):
-            state.update(mode='MANUAL',state='STOPPED',tune=[170 if cmd.endswith('FASTER') else 142,132,95,79,200,18.82,.2353,.5647,61,98,0])
+            state.update(mode='MANUAL',state='STOPPED',tune=[170 if cmd.endswith('FASTER') else 142,158 if cmd.endswith('FASTER') else 132,114 if cmd.endswith('FASTER') else 95,95 if cmd.endswith('FASTER') else 79,200,18.82,.2353,.5647,61,98,0])
         elif cmd=='MODE LINE':state.update(mode='LINE',state='LINE_FOLLOW')
-        elif cmd and cmd.startswith('LINESPEED'):state['tune'][:4]=list(map(float,cmd.split()[1:]))
+        elif cmd and cmd.startswith('LINESPEED'):
+            values=list(map(float,cmd.split()[1:]))
+            state['tune'][:4]=values if len(values)==4 else [round(values[0]*v/142) for v in [142,132,95,79]]
         state['ms']+=250
         if state['mode']=='LINE':state['pose']=[state['pose'][0]+20,state['pose'][1]+5,.2]
         response=dict(state,ok=ok)
@@ -67,14 +69,12 @@ with sync_playwright() as p:
     page.evaluate('scrollTo(0,0)')
     slider=page.get_by_role('slider',name='Driving speed')
     expect(slider).to_be_enabled()
-    slider.fill('300');slider.dispatch_event('change')
+    slider.fill('300')
+    page.get_by_role('button',name='Apply driving settings').click()
     expect(page.locator('#message')).to_contain_text('Speeds applied')
-    assert 'LINESPEED 300 250 300 150' in commands
-    expect(page.locator('#speeds input[type=range]')).to_have_count(3)
-    steering=page.get_by_role('slider',name='Steering strength')
-    steering.fill('75');steering.dispatch_event('change')
-    page.wait_for_function("snapshot.tune[2] === 375 && snapshot.tune[3] === 94")
-    assert 'LINESPEED 300 250 375 94' in commands
+    expect(slider).to_have_value('300')
+    expect(page.locator('#applied')).to_contain_text('turn outside/inside 201/167')
+    assert 'LINESPEED 300' in commands
     page.get_by_text('Run labels for later analysis',exact=True).click()
     page.get_by_label('Course name',exact=True).fill('Lab loop')
     page.get_by_label('Run result',exact=True).select_option('missed-turn')

@@ -107,6 +107,12 @@ void processCommand(char* line) {
     if(!number(args[1],1,255,cruise)||!number(args[2],0,255,minimum)||minimum>cruise){invalid();return;}
     if(!configureLineDrive(cruise,minimum)){invalid();return;}Serial.println(F("OK LINECFG"));reportLineControl();reportLineTuning();return;
   }
+  if (!strcmp(cmd,"LINESPEED") && count==2) {
+    float pace;
+    if (!realNumber(args[1],30,600,pace)) { invalid(); return; }
+    configureCoursePace(pace, wirelessDispatch && mode==LINE);
+    Serial.println(F("OK LINESPEED"));reportLineTuning();return;
+  }
   if(!strcmp(cmd,"LINESPEED") && count==5){
     float cruise,turn,correction,capture;
     if(!realNumber(args[1],30,600,cruise)||!realNumber(args[2],30,400,turn)||
