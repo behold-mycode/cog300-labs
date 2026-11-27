@@ -35,7 +35,7 @@ with sync_playwright() as p:
         elif cmd and req.headers.get('x-robot-token')!=str(state['token']): ok=False
         elif cmd in ('PROFILE COURSE','PROFILE FASTER'):
             state.update(mode='MANUAL',state='STOPPED',tune=[170 if cmd.endswith('FASTER') else 142,158 if cmd.endswith('FASTER') else 132,114 if cmd.endswith('FASTER') else 95,95 if cmd.endswith('FASTER') else 79,200,18.82,.2353,.5647,61,98,0])
-        elif cmd=='EXITTEST 25':state.update(mode='EXIT_TEST',state='EXIT_SEEK_LINE')
+        elif cmd=='ARENA 30':state.update(mode='ARENA_SEARCH',state='OBJECT_DISCOVERY_SWEEP')
         elif cmd=='MODE LINE':state.update(mode='LINE',state='LINE_FOLLOW')
         elif cmd and cmd.startswith('LINESPEED'):
             values=list(map(float,cmd.split()[1:]))
@@ -116,9 +116,8 @@ with sync_playwright() as p:
     # Lost request revokes the page's ownership instead of automatically claiming.
     page.get_by_role('button',name='Take Wi-Fi control').click()
     expect(page.get_by_role('button',name='Start line following')).to_be_enabled()
-    page.locator('#exitRadius').fill('25')
-    page.get_by_role('button',name='Start maze exit test').click()
-    expect(page.locator('#exitState')).to_have_text('EXIT_SEEK_LINE')
+    page.get_by_role('button',name='Start object search').click()
+    expect(page.locator('#arenaState')).to_have_text('OBJECT_DISCOVERY_SWEEP')
     state.update(state='OBJECT_DISCOVERY_SWEEP',radar={'sweep':2,'ms':state['ms']+250,'points':[[-10,310,1],[0,305,1],[10,-2,0]],'lock':[0,305,110]})
     expect(page.locator('#radarMeta')).to_contain_text('2 returns')
     expect(page.locator('#radarMeta')).to_contain_text('110 mm wide')

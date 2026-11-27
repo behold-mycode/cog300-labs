@@ -29,10 +29,8 @@ Original firmware SHA-256: `4147261c93c9be2e1909b8d40fce9b95ee9eb372959b1ba32e89
 
 After taking Wi-Fi control, use the controls below Start to select **Course · 142 mm/s** or **Faster · 170 mm/s**. Applying either preset stops the car and restores the motor tuning above. Start line following separately. The faster trial targets 170 mm/s on straights, 114/95 mm/s on the outside/inside wheels in a bend, and 158 mm/s in recovery. The custom driving-speed slider also scales these targets together. A power cycle restores Course.
 
-## Maze exit test
+## Object search
 
-Place the car on bare floor facing the starting stripe, with the HC-SR04 pointing forward on the D1 servo. Connect to COGS-Robot, take Wi-Fi control, then select **Start maze exit test**. Keep the control page visible. Stop and loss of the control heartbeat cancel the run.
-
-Use a clear entry lane. The test drives straight using the encoders and floor sensors, crosses the stripe, and clears it before scanning. A measured close obstacle stops entry. Missing sonar echoes allow entry to continue, so keep the lane clear through the first scan position. A full sweep with only invalid readings stops with OBJECT_NO_VALID_SONAR. The wheels stop for the first scan after the IR sensors measure 2.5 cm of floor past the stripe. The Object radar panel plots the sweep and target lock. **Scan in place** checks the servo and sonar with the drive motors stopped. The optional clear-radius field is a measured obstacle-free radius around that axle position, in centimetres. A zero leaves that space unknown. If the sensors cannot establish space for a turn or detour, the car can stop.
+Place the car inside the arena with 30 cm clear around its axle, connect to COGS-Robot, take Wi-Fi control and press **Start object search**. The wheels stay stopped for the initial servo scan. **Starting clearance** can be adjusted to the actual obstacle-free radius or set to zero for unknown. Keep the page visible. **Scan in place** runs the scanner alone. Stop and loss of the control heartbeat cancel either mode.
 
 The scanner sweeps 60° left and right, estimates the physical width of fully visible foreground contours, and checks the widest candidate with a finer scan. The approach uses a 20 cm front standoff, checks the swept chassis clearance, and attempts a detour when it can verify a route. Perimeter tape interrupts pursuit. A hidden object or a different object with the same apparent width cannot be reliably distinguished by this sonar.

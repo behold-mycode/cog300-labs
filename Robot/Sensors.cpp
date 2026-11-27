@@ -150,7 +150,7 @@ void serviceSensor() {
   if (!pingPending && (uint32_t)(now - lastPingMs) >= interval) {
     // In the arena the scanner owns the next settled slot. Side units can
     // still ping during a slew. Wall modes keep their normal round robin.
-    if ((mode==EXIT_TEST || mode==RADAR_SCAN) && radarSettled(now))
+    if ((mode==ARENA_SEARCH || mode==RADAR_SCAN) && radarSettled(now))
       nextSensor=FRONT_SENSOR;
     // Let a fixed sonar use the slot while the scanner is slewing.
     if (nextSensor == FRONT_SENSOR && radarEnabled && !radarSettled(now)) nextSensor = RIGHT_SENSOR;

@@ -38,7 +38,7 @@ struct NavigationConfig {
   float frontStopCm=20,wallBandCm=2;
   uint32_t stallMs=1500; // Failure deadline, never a movement duration.
 };
-enum Mode { MANUAL,FOLLOW,WALL,LINE,MAZE,STOP_ON_TAPE,STOP_AT_END,WALL_MAZE,RACE,OBJECT,CALIBRATE,EXIT_TEST,RADAR_SCAN };
+enum Mode { MANUAL,FOLLOW,WALL,LINE,MAZE,STOP_ON_TAPE,STOP_AT_END,WALL_MAZE,RACE,OBJECT,CALIBRATE,ARENA_SEARCH,RADAR_SCAN };
 extern Settings settings;
 extern NavigationConfig navigationConfig;
 extern Mode mode;
@@ -101,10 +101,10 @@ void lineWirelessStatus(char* out,size_t size);
 
 void reportWireless();
 
-bool startExitTest(unsigned clearanceMm);
-void cancelExitTest();
-void serviceExitTest();
+bool startArenaSearch(unsigned clearanceMm);
+void cancelArenaSearch();
+void serviceArenaSearch();
 void radarWirelessStatus(char* out,size_t size);
 bool radarStartBench();
 void serviceBench();
-void driveExitTestWheels(float left, float right);
+void driveArenaWheels(float left, float right);

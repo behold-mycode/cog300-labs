@@ -23,7 +23,7 @@ bool processWirelessCommand(char* line,uint32_t token){
   if(!wifiToken||token!=wifiToken)return false;
   if(!strcmp(line,"HEARTBEAT")){wifiLastControl=millis();return true;}
   if(!strcmp(line,"RELEASE")){stopRobot();releaseWirelessControl();return true;}
-  bool allowed=!strcmp(line,"RADAR SCAN")||!strncmp(line,"EXITTEST ",9)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
+  bool allowed=!strcmp(line,"RADAR SCAN")||!strncmp(line,"ARENA ",6)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
     !strncmp(line,"LINESPEED ",10)||!strncmp(line,"LINEMOTOR ",10);
   if(!allowed)return false;
   bool starting=!strcmp(line,"MODE LINE");
@@ -98,12 +98,12 @@ void processCommand(char* line) {
     lastCommandOk=radarStartBench();
     Serial.println(lastCommandOk?F("OK RADAR SCAN"):F("ERROR RADAR SCAN"));return;
   }
-  if (!strcmp(cmd,"EXITTEST") && count==2) {
+  if (!strcmp(cmd,"ARENA") && count==2) {
     if (!wirelessDispatch && !controlSession) {invalid();return;}
     int clearance;
     if (!number(args[1],0,300,clearance)) {invalid();return;}
-    lastCommandOk=startExitTest(clearance*10);
-    Serial.println(lastCommandOk?F("OK EXITTEST"):F("ERROR EXITTEST"));return;
+    lastCommandOk=startArenaSearch(clearance*10);
+    Serial.println(lastCommandOk?F("OK ARENA"):F("ERROR ARENA"));return;
   }
   if (!strcmp(cmd,"PROFILE") && count == 2) {
     const bool faster = !strcmp(args[1],"FASTER");

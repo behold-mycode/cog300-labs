@@ -24,13 +24,13 @@ static bool feedbackReady() { return encodersEnabled()&&odometry.configured&&odo
 const char* modeName() {
   switch(mode) {
     case RADAR_SCAN:return "RADAR_SCAN";
-    case EXIT_TEST:return "EXIT_TEST";case CALIBRATE:return "CALIBRATE";case OBJECT:return "OBJECT";case RACE:return "RACE";case WALL_MAZE:return "WALL_MAZE";case FOLLOW:return "FOLLOW";case WALL:return "WALL";case LINE:return "LINE";
+    case ARENA_SEARCH:return "ARENA_SEARCH";case CALIBRATE:return "CALIBRATE";case OBJECT:return "OBJECT";case RACE:return "RACE";case WALL_MAZE:return "WALL_MAZE";case FOLLOW:return "FOLLOW";case WALL:return "WALL";case LINE:return "LINE";
     case MAZE:return "MAZE";case STOP_ON_TAPE:return "STOP_ON_TAPE";case STOP_AT_END:return "STOP_AT_END";
     default:return "MANUAL";
   }
 }
 void cancelNavigation() {
-  if(mode==EXIT_TEST||mode==RADAR_SCAN)cancelExitTest();
+  if(mode==ARENA_SEARCH||mode==RADAR_SCAN)cancelArenaSearch();
   batteryLinePending=false;lineFollower.stop();lineWheels.reset();cancelAutomaticSetup();raceNavigator.stop();objectSearch.stop();standaloneActive=false;explorer.pause();pauseWall();mode=MANUAL;progress.reset();wallMotion.cancel();wallTurning=false;
   navigationState="STOPPED";
 }
@@ -123,7 +123,7 @@ void serviceNavigation() {
     if(mode==WALL_MAZE)wallNavigator.fail("ENCODER_STALL");else explorer.fail("ENCODER_STALL");stopRobot();navigationState="ENCODER_STALL";return;
   }
   if(mode==RADAR_SCAN){serviceBench();return;}
-  if(mode==EXIT_TEST){serviceExitTest();return;}
+  if(mode==ARENA_SEARCH){serviceArenaSearch();return;}
   if(mode==OBJECT){
     driveVelocity(objectSearch.step(wallNavigator.config,motionInput(),lineMask()));navigationState=objectSearch.reason;
     if(objectSearch.state==object::Search::FAULT||objectSearch.state==object::Search::DONE||objectSearch.state==object::Search::BOUNDARY){
@@ -254,7 +254,7 @@ void lineWirelessStatus(char* out,size_t size){
   lineWheels.referenceSpeed,lineWheels.feedForwardOffset,lineWheels.kp,lineWheels.ki,lineWheels.startPower,lineWheels.cruise,lineWheels.minimum);
 }
 
-void driveExitTestWheels(float left, float right) {
+void driveArenaWheels(float left, float right) {
   auto power=lineWheels.step({left,right},lineInput(),settings.power);
   requestMotor(power.left,power.right);
 }

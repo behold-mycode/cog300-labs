@@ -3,15 +3,9 @@
 #include "ArenaSearch.h"
 
 namespace {
-enum class ExitPhase { SEEK, STRIPE, CLEAR, SEARCH };
-ExitPhase phase;
 arena::Search search;
 wall::Config geometry;
-float originPath, heading, stripeStart, stripeEnd;
-uint32_t startTime, irChangedAt;
-bool rawTape, stableTape;
-constexpr unsigned irDebounceMs=25;
-constexpr float maxGapInStripeMm=25;
+bool awaitingFirstMove;
 void finish(const char* reason) {
   stopRobot();
   navigationState=reason;
@@ -64,7 +58,7 @@ void radarLock(int angle,int mm,int width){
 bool radarStartBench(){
   stopRobot();
   radarEnable();
-  if(!radarReady()){navigationState="EXIT_SERVO_UNAVAILABLE";return false;}
+  if(!radarReady()){navigationState="OBJECT_SERVO_UNAVAILABLE";return false;}
   plotCount=0;
   mode=RADAR_SCAN;navigationState="RADAR_BENCH_SCAN";
   ++benchSweep;benchAngle=-60;benchDirection=1;benchSegment=0;benchPrevious=-1;
@@ -83,13 +77,14 @@ void serviceBench(){
   }else benchAngle+=benchDirection*benchStep;
   benchAimAt=millis();radarAim(benchAngle);
 }
-bool startExitTest(unsigned clearanceMm) {
+bool startArenaSearch(unsigned clearanceMm) {
   stopRobot();
-  if (lineTapeLevel<0 || lineMask()) {navigationState="EXIT_START_ON_BARE_FLOOR";return false;}
+  if (lineTapeLevel<0) {navigationState="OBJECT_IR_UNCALIBRATED";return false;}
   if (!odometry.configured || !odometry.sampled || !encodersEnabled()) {
-    navigationState="EXIT_ENCODERS_REQUIRED";return false;
+    navigationState="OBJECT_ENCODERS_REQUIRED";return false;
   }
-  radarAim(0);
+  radarEnable();
+  if (!radarReady()) {navigationState="OBJECT_SERVO_UNAVAILABLE";return false;}
   const auto &car=hardware::CAR;
   geometry=wallNavigator.config;
   if (!geometry.valid()) {
@@ -102,63 +97,34 @@ bool startExitTest(unsigned clearanceMm) {
     geometry.cruise=100;geometry.turnSpeed=60;geometry.matchRadius=40;
     geometry.corridorWidth=2*(geometry.halfWidth+geometry.margin)+20;
   }
-  if (!geometry.valid()) {navigationState="EXIT_INVALID_GEOMETRY";return false;}
+  if (!geometry.valid()) {navigationState="OBJECT_INVALID_GEOMETRY";return false;}
   plotCount=0;plotLock[1]=0;
   search.setEntryClearance(clearanceMm);
   resetWallFeedback();
-  phase=ExitPhase::SEEK;originPath=odometry.pose.path;heading=odometry.pose.heading;
-  rawTape=stableTape=false;
-  irChangedAt=startTime=millis();mode=EXIT_TEST;navigationState="EXIT_SEEK_LINE";
+  awaitingFirstMove=true;
+  mode=ARENA_SEARCH;
+  search.begin(motionInput());
+  navigationState=search.reason;
   return true;
 }
 
-void cancelExitTest() {search.stop();}
+void cancelArenaSearch() {search.stop();}
 
-void serviceExitTest() {
+void serviceArenaSearch() {
   if (!encodersEnabled() || !odometry.configured || !odometry.sampled) {
-    finish("EXIT_ENCODERS_REQUIRED");return;
+    finish("OBJECT_ENCODERS_REQUIRED");return;
   }
-  const wall::Input input=motionInput();
-  const auto tape=lineMask();
-  if (phase==ExitPhase::SEARCH) {
-    const auto speed=search.step(geometry,input,tape,radarReading());
-    if (search.state==arena::Search::DONE || search.state==arena::Search::FAULT) {
-      finish(search.reason);return;
-    }
-    navigationState=search.reason;
-    driveExitTestWheels(speed.left,speed.right);return;
+  const uint8_t tape=lineMask();
+  // Survey from the placement pose. Before committing to the first move,
+  // check the floor again. Later boundary contacts use the measured trail.
+  const auto speed=search.step(geometry,motionInput(),awaitingFirstMove?0:tape,radarReading());
+  if (search.state==arena::Search::DONE || search.state==arena::Search::FAULT) {
+    finish(search.reason);return;
   }
-  if (input.now-startTime>20000 || input.pose.path-originPath>1200) {
-    finish("EXIT_START_LINE_TIMEOUT");return;
+  if (awaitingFirstMove && (speed.left!=0 || speed.right!=0)) {
+    if (tape) {finish("OBJECT_START_ON_BOUNDARY");return;}
+    awaitingFirstMove=false;
   }
-  if (maze::angleDistance(heading,input.pose.heading)>.3f) {finish("EXIT_ENTRY_DRIFT");return;}
-  const float path=input.pose.path;
-  if (rawTape!=(tape!=0)) {rawTape=tape!=0;irChangedAt=input.now;}
-  if (input.now-irChangedAt>=irDebounceMs) stableTape=rawTape;
-  if (phase==ExitPhase::SEEK && stableTape) {phase=ExitPhase::STRIPE;stripeStart=path;}
-  if (phase==ExitPhase::STRIPE) {
-    if (path-stripeStart>100) {finish("EXIT_STRIPE_TOO_LONG");return;}
-    if (!stableTape) {phase=ExitPhase::CLEAR;stripeEnd=path;}
-  } else if (phase==ExitPhase::CLEAR && stableTape) {
-    if (path-stripeEnd>maxGapInStripeMm) {finish("EXIT_SECOND_STRIPE");return;}
-    phase=ExitPhase::STRIPE;
-  }
-  if (phase==ExitPhase::CLEAR && !rawTape &&
-      path-stripeEnd>=maxGapInStripeMm) {
-    stopMotor();
-    radarEnable();
-    if (!radarReady()) {finish("EXIT_SERVO_UNAVAILABLE");return;}
-    phase=ExitPhase::SEARCH;search.begin(input);navigationState=search.reason;return;
-  }
-  // The operator places the car in a clear entry lane. IR and encoders
-  // locate the stripe even when no usable sonar echo arrives in that lane.
-  const auto front=sensorReading(0);
-  const float speed=65;
-  const float v=fmaxf(speed,fmaxf(fabsf(input.leftSpeed),fabsf(input.rightSpeed)));
-  if (front.status==RANGE_VALID && front.cm*10 <= geometry.margin+v*geometry.reaction+v*v/(2*geometry.deceleration)) {
-    finish("EXIT_ENTRY_BLOCKED");return;
-  }
-  const float adjust=wall::limit(maze::wrap(heading-input.pose.heading)*geometry.track,-20,20);
-  driveExitTestWheels(speed-adjust,speed+adjust);
-  navigationState=phase==ExitPhase::SEEK?"EXIT_SEEK_LINE":phase==ExitPhase::STRIPE?"EXIT_CROSS_START_LINE":"EXIT_CLEAR_START_LINE";
+  navigationState=search.reason;
+  driveArenaWheels(speed.left,speed.right);
 }
