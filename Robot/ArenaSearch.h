@@ -191,6 +191,9 @@ class Search {
     radarPoint(sweepId,angle,mm,mm>0?segment:0);
     ++s.count;
     if(angle+s.spacing<=lastAngle){aimed=i.now;radarAim(angle+s.spacing);return;}
+    bool hasReading=false;
+    for(int j=0;j<s.count;++j) if(s.mm[j]!=-2) {hasReading=true;break;}
+    if(!hasReading){fail("OBJECT_NO_VALID_SONAR");return;}
     if(purpose==CORRIDOR){planDrive(c,i);return;}
     if(purpose==VIEW){chooseView(c,i);return;}
     identify(c,i);

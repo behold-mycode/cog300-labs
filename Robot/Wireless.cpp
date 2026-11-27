@@ -1,5 +1,6 @@
 #include "Robot.h"
 #include "WirelessHttp.h"
+#include "RadarSensor.h"
 #if defined(ARDUINO_UNOR4_WIFI) && ROBOT_ENABLE_WIFI
 #include <WiFiS3.h>
 #include "Modem.h"
@@ -23,7 +24,7 @@ bool apReady=false,pending=false;
 int serverSocket=-1,clientSocket=-1;
 uint32_t started=0,clientSince=0,nextPoll=0,wifiMaxUs=0;
 char transmit[320]{};size_t txSize=0,txOffset=0;
-char responseHeader[240]{},statusBody[850]{};
+char responseHeader[240]{},statusBody[1050]{};
 const char* responseBody=nullptr;
 size_t responseOffset=0,headerSize=0,bodySize=0,sendingSize=0;
 
@@ -56,6 +57,17 @@ void status(bool ok,uint32_t returnedToken){
   (unsigned long)millis(),(unsigned long)odometryEpoch,
   encodersEnabled()&&odometry.configured&&odometry.sampled?"true":"false",
   pose.x,pose.y,pose.heading,line);
+ if (radarReady()) {
+  radarWirelessStatus(line, sizeof(line));
+  size_t used = strlen(statusBody);
+  const size_t extra = strlen(line);
+  if (used && statusBody[used-1] == '}' && extra && used + extra + 2 <= sizeof(statusBody)) {
+   statusBody[used-1] = ',';
+   memcpy(statusBody + used, line, extra);
+   statusBody[used+extra] = '}';
+   statusBody[used+extra+1] = 0;
+  }
+ }
 }
 void prepareResponse(){
  bool ok=true;const bool page=request.get("/");const char*type="application/json";
@@ -129,7 +141,7 @@ void setupWireless(){
 }
 void serviceWireless(){uint32_t start=micros();step();uint32_t elapsed=micros()-start;if(elapsed>wifiMaxUs)wifiMaxUs=elapsed;}
 void reportWireless(){
- Serial.print(apReady?F("WIFI_READY http://192.168.4.1 build=course-maze-exit-v1 max_service_us="):F("WIFI_DISABLED max_service_us="));Serial.println(wifiMaxUs);
+ Serial.print(apReady?F("WIFI_READY http://192.168.4.1 build=course-maze-exit-v2 max_service_us="):F("WIFI_DISABLED max_service_us="));Serial.println(wifiMaxUs);
 }
 void suspendWireless(){} // Runtime transport remains incremental in every mode.
 #else

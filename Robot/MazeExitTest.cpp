@@ -7,33 +7,88 @@ enum class ExitPhase { SEEK, STRIPE, CLEAR, SEARCH };
 ExitPhase phase;
 arena::Search search;
 wall::Config geometry;
-float originPath, heading, stripePath;
-uint32_t startTime, lastRangeTime;
+float originPath, heading, stripeStart, stripeEnd;
+uint32_t startTime, irChangedAt;
+bool rawTape, stableTape;
+constexpr unsigned irDebounceMs=25;
+constexpr float maxGapInStripeMm=25;
 void finish(const char* reason) {
   stopRobot();
   navigationState=reason;
 }
 }
 
-void radarPoint(uint16_t sweep,int angle,int mm,int segment) {
+static int benchAngle,benchSegment,benchPrevious,benchDirection;
+constexpr int benchStep=5;
+static uint16_t benchSweep;
+static uint32_t benchAimAt;
+
+struct RadarPlotPoint { int16_t angle,mm,segment; };
+static RadarPlotPoint plotTail[8];
+static unsigned plotCount=0,plotNext=0;
+static uint16_t plotSweep=0,sourceSweep=0;
+static uint32_t plotTime=0;
+static int plotLock[3]={};
+void radarWirelessStatus(char* out,size_t size){
+  if(!size)return;
+  size_t used=0;
+  auto append=[&](const char* fmt,auto... args){
+    if(used>=size)return;
+    int n=snprintf(out+used,size-used,fmt,args...);
+    if(n>=0)used+=(size_t)n;
+  };
+  append("\"radar\":{\"sweep\":%u,\"ms\":%lu,\"step\":%d,\"points\":[",(unsigned)plotSweep,(unsigned long)plotTime,mode==RADAR_SCAN?benchStep:0);
+  for(unsigned i=0;i<plotCount;++i){
+    const auto& p=plotTail[(plotNext+8-plotCount+i)%8];
+    append("%s[%d,%d,%d]",i?",":"",p.angle,p.mm,p.segment);
+  }
+  append("%s","],\"lock\":[");
+  if(plotLock[1]>0)append("%d,%d,%d",plotLock[0],plotLock[1],plotLock[2]);
+  append("%s","]}");
+}
+void radarPoint(uint16_t sweep,int angle,int mm,int segment){
+  if(!plotCount||sweep!=sourceSweep){plotCount=0;plotNext=0;plotLock[1]=0;sourceSweep=sweep;++plotSweep;}
+  plotTail[plotNext]={(int16_t)angle,(int16_t)mm,(int16_t)segment};
+  plotNext=(plotNext+1)%8;if(plotCount<8)++plotCount;
+  plotTime=millis();
   if (!Serial) return;
-  Serial.print(F("RADAR,"));Serial.print(sweep);Serial.print(',');Serial.print(angle);
+  Serial.print(F("RADAR,"));Serial.print(plotSweep);Serial.print(',');Serial.print(angle);
   Serial.print(',');Serial.print(mm);Serial.print(',');Serial.println(segment);
 }
-void radarLock(int angle,int mm,int width) {
+void radarLock(int angle,int mm,int width){
+  plotLock[0]=angle;plotLock[1]=mm;plotLock[2]=width;
   if (!Serial) return;
   Serial.print(F("LOCK,"));Serial.print(angle);Serial.print(',');Serial.print(mm);
   Serial.print(',');Serial.println(width);
 }
-
+bool radarStartBench(){
+  stopRobot();
+  radarEnable();
+  if(!radarReady()){navigationState="EXIT_SERVO_UNAVAILABLE";return false;}
+  plotCount=0;
+  mode=RADAR_SCAN;navigationState="RADAR_BENCH_SCAN";
+  ++benchSweep;benchAngle=-60;benchDirection=1;benchSegment=0;benchPrevious=-1;
+  benchAimAt=millis();radarAim(benchAngle);return true;
+}
+void serviceBench(){
+  const SensorReading r=radarReading();
+  const bool fresh=(int32_t)(r.sampledMs-benchAimAt)>0 && r.sequence &&
+    r.status!=RANGE_STALE;
+  if(!fresh && millis()-benchAimAt<950)return;
+  int mm=fresh && r.status==RANGE_VALID?(int)lroundf(r.cm*10):(fresh && r.status==RANGE_NO_RETURN?-1:-2);
+  if(mm>0 && (benchPrevious<0 || !arena::Search::adjacent(benchPrevious,mm,benchStep)))++benchSegment;
+  radarPoint(benchSweep,benchAngle,mm,mm>0?benchSegment:0);benchPrevious=mm;
+  if(benchDirection*benchAngle==60){
+    ++benchSweep;benchDirection=-benchDirection;benchSegment=0;benchPrevious=-1;
+  }else benchAngle+=benchDirection*benchStep;
+  benchAimAt=millis();radarAim(benchAngle);
+}
 bool startExitTest(unsigned clearanceMm) {
   stopRobot();
   if (lineTapeLevel<0 || lineMask()) {navigationState="EXIT_START_ON_BARE_FLOOR";return false;}
   if (!odometry.configured || !odometry.sampled || !encodersEnabled()) {
     navigationState="EXIT_ENCODERS_REQUIRED";return false;
   }
-  radarEnable();
-  if (!radarReady()) {navigationState="EXIT_SERVO_UNAVAILABLE";return false;}
   radarAim(0);
   const auto &car=hardware::CAR;
   geometry=wallNavigator.config;
@@ -48,10 +103,12 @@ bool startExitTest(unsigned clearanceMm) {
     geometry.corridorWidth=2*(geometry.halfWidth+geometry.margin)+20;
   }
   if (!geometry.valid()) {navigationState="EXIT_INVALID_GEOMETRY";return false;}
+  plotCount=0;plotLock[1]=0;
   search.setEntryClearance(clearanceMm);
   resetWallFeedback();
   phase=ExitPhase::SEEK;originPath=odometry.pose.path;heading=odometry.pose.heading;
-  startTime=lastRangeTime=millis();mode=EXIT_TEST;navigationState="EXIT_SEEK_LINE";
+  rawTape=stableTape=false;
+  irChangedAt=startTime=millis();mode=EXIT_TEST;navigationState="EXIT_SEEK_LINE";
   return true;
 }
 
@@ -75,22 +132,27 @@ void serviceExitTest() {
     finish("EXIT_START_LINE_TIMEOUT");return;
   }
   if (maze::angleDistance(heading,input.pose.heading)>.3f) {finish("EXIT_ENTRY_DRIFT");return;}
-  if (phase==ExitPhase::SEEK && tape) {phase=ExitPhase::STRIPE;stripePath=input.pose.path;}
+  const float path=input.pose.path;
+  if (rawTape!=(tape!=0)) {rawTape=tape!=0;irChangedAt=input.now;}
+  if (input.now-irChangedAt>=irDebounceMs) stableTape=rawTape;
+  if (phase==ExitPhase::SEEK && stableTape) {phase=ExitPhase::STRIPE;stripeStart=path;}
   if (phase==ExitPhase::STRIPE) {
-    if (input.pose.path-stripePath>100) {finish("EXIT_STRIPE_TOO_LONG");return;}
-    if (!tape) {phase=ExitPhase::CLEAR;stripePath=input.pose.path;}
-  } else if (phase==ExitPhase::CLEAR && tape) {finish("EXIT_SECOND_STRIPE");return;}
-  if (phase==ExitPhase::CLEAR &&
-      input.pose.path-stripePath>=lineSensorOffset()+geometry.radius()+geometry.margin) {
-    stopMotor();phase=ExitPhase::SEARCH;search.begin(input);navigationState=search.reason;return;
+    if (path-stripeStart>100) {finish("EXIT_STRIPE_TOO_LONG");return;}
+    if (!stableTape) {phase=ExitPhase::CLEAR;stripeEnd=path;}
+  } else if (phase==ExitPhase::CLEAR && stableTape) {
+    if (path-stripeEnd>maxGapInStripeMm) {finish("EXIT_SECOND_STRIPE");return;}
+    phase=ExitPhase::STRIPE;
   }
-  auto front=radarReading();
-  if (front.status!=RANGE_VALID && front.status!=RANGE_NO_RETURN) {
-    driveExitTestWheels(0,0);navigationState="EXIT_WAIT_FRONT_SONAR";
-    if(input.now-lastRangeTime>2000)finish("EXIT_FRONT_SONAR_UNAVAILABLE");
-    return;
+  if (phase==ExitPhase::CLEAR && !rawTape &&
+      path-stripeEnd>=maxGapInStripeMm) {
+    stopMotor();
+    radarEnable();
+    if (!radarReady()) {finish("EXIT_SERVO_UNAVAILABLE");return;}
+    phase=ExitPhase::SEARCH;search.begin(input);navigationState=search.reason;return;
   }
-  lastRangeTime=input.now;
+  // The operator places the car in a clear entry lane. IR and encoders
+  // locate the stripe even when no usable sonar echo arrives in that lane.
+  const auto front=sensorReading(0);
   const float speed=65;
   const float v=fmaxf(speed,fmaxf(fabsf(input.leftSpeed),fabsf(input.rightSpeed)));
   if (front.status==RANGE_VALID && front.cm*10 <= geometry.margin+v*geometry.reaction+v*v/(2*geometry.deceleration)) {

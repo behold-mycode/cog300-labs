@@ -119,6 +119,10 @@ with sync_playwright() as p:
     page.locator('#exitRadius').fill('25')
     page.get_by_role('button',name='Start maze exit test').click()
     expect(page.locator('#exitState')).to_have_text('EXIT_SEEK_LINE')
+    state.update(state='OBJECT_DISCOVERY_SWEEP',radar={'sweep':2,'ms':state['ms']+250,'points':[[-10,310,1],[0,305,1],[10,-2,0]],'lock':[0,305,110]})
+    expect(page.locator('#radarMeta')).to_contain_text('2 returns')
+    expect(page.locator('#radarMeta')).to_contain_text('110 mm wide')
+    expect(page.locator('#radarRows')).to_contain_text('Invalid echo')
     for button,speed in [('#fastPreset',170),('#coursePreset',142)]:
         page.locator(button).click()
         expect(page.locator('#applied')).to_contain_text(f'driving {speed} mm/s')

@@ -23,7 +23,7 @@ bool processWirelessCommand(char* line,uint32_t token){
   if(!wifiToken||token!=wifiToken)return false;
   if(!strcmp(line,"HEARTBEAT")){wifiLastControl=millis();return true;}
   if(!strcmp(line,"RELEASE")){stopRobot();releaseWirelessControl();return true;}
-  bool allowed=!strncmp(line,"EXITTEST ",9)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
+  bool allowed=!strcmp(line,"RADAR SCAN")||!strncmp(line,"EXITTEST ",9)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
     !strncmp(line,"LINESPEED ",10)||!strncmp(line,"LINEMOTOR ",10);
   if(!allowed)return false;
   bool starting=!strcmp(line,"MODE LINE");
@@ -93,6 +93,11 @@ void processCommand(char* line) {
     lastCommandOk=false;Serial.println(F("BUSY WIFI_CONTROL"));return;
   }
   if(!strcmp(cmd,"WIFI")&&count==1){reportWireless();return;}
+  if (!strcmp(cmd,"RADAR") && count==2 && !strcmp(args[1],"SCAN")) {
+    if (!wirelessDispatch && !controlSession) {invalid();return;}
+    lastCommandOk=radarStartBench();
+    Serial.println(lastCommandOk?F("OK RADAR SCAN"):F("ERROR RADAR SCAN"));return;
+  }
   if (!strcmp(cmd,"EXITTEST") && count==2) {
     if (!wirelessDispatch && !controlSession) {invalid();return;}
     int clearance;

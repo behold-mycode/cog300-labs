@@ -9,6 +9,7 @@ int main(){
  for(const char* profile:{"PROFILE COURSE","PROFILE FASTER"}){
   r=post(profile);assert(r.command(out)&&!strcmp(out,profile));
  }
+ r=post("RADAR SCAN");assert(r.command(out)&&!strcmp(out,"RADAR SCAN"));
  r=post("EXITTEST 25");assert(r.command(out)&&!strcmp(out,"EXITTEST 25"));
  r=post("PROFILE OTHER");assert(!r.command(out));
  r=post("DRIVE 255 255");assert(!r.command(out));r=post("CONFIG 255 255 1 0 20 10 1");assert(!r.command(out));
