@@ -15,6 +15,16 @@ static void advanceAt(float path,int mask,int rangeCm,unsigned elapsed=100) {
   serviceNavigation();serviceMotor();
 }
 
+// Confirm a centred 18 cm target while the chassis stays still.
+static void startFinalApproach(uint32_t token,float path) {
+  tape(7);assert(send("ARENA 30",token));
+  for(int j=0;j<180 && search.state==arena::Search::SCAN;++j) {
+    if(j%5==0)assert(send("HEARTBEAT",token));
+    advanceAt(path,0,abs(radarBearing())<=20?18:90);
+  }
+  assert(search.state==arena::Search::TOUCH);
+}
+
 int main() {
   setup();serviceOdometry();tape(7);
   assert(send("CLAIM"));auto token=wirelessControlToken();
@@ -30,15 +40,40 @@ int main() {
     if(j%5==0) assert(send("HEARTBEAT",token));
     int angle=radarBearing();
     int cm=fabsf(tanf(angle*maze::PI_F/180)*(320-traveled))<=87 ? int(lroundf(32-traveled/10)) : (angle>=40 && angle<=50) ? 26 : 90;
-    if (search.state==arena::Search::DRIVE && motorLeft>0 && motorRight>0)
+    if (motorLeft>0 && motorRight>0)
       traveled+=4;
     advanceAt(traveled,0,cm);
   }
   char radarJson[420];radarWirelessStatus(radarJson,sizeof(radarJson));
   assert(strstr(radarJson,"\"points\":[["));
-  assert(mode==MANUAL && !strcmp(navigationState,"OBJECT_REACHED"));
+  assert(mode==MANUAL && !strcmp(navigationState,"OBJECT_TOUCH_ATTEMPTED"));
   assert(!motorDemandActive());
-  assert(traveled>=100 && traveled<=125);
+  assert(traveled>=320 && traveled<=335);
+  // A rigid object prevents the final encoder overrun. Simulate contact
+  // followed by no usable sonar echo in the sensor's minimum range.
+  startFinalApproach(token,traveled);
+  float intoTarget=0;
+  for(int j=0;j<150 && mode==ARENA_SEARCH;++j) {
+    if(j%5==0)assert(send("HEARTBEAT",token));
+    if(motorLeft>0 && motorRight>0)intoTarget=fminf(180,intoTarget+4);
+    const int range=intoTarget>160?-1:int(lroundf((180-intoTarget)/10));
+    advanceAt(traveled+intoTarget,0,range);
+  }
+  assert(intoTarget==180 && !motorDemandActive());
+  assert(!strcmp(navigationState,"OBJECT_TOUCH_ATTEMPTED"));
+
+  startFinalApproach(token,traveled+intoTarget);
+  for(int j=0;j<15 && mode==ARENA_SEARCH;++j) {
+    if(j%5==0)assert(send("HEARTBEAT",token));
+    advanceAt(traveled+intoTarget,0,5); // Something moved in front of the target.
+  }
+  assert(!motorDemandActive() && !strcmp(navigationState,"OBJECT_TOUCH_RANGE_CHANGED"));
+  startFinalApproach(token,traveled+intoTarget);
+  for(int j=0;j<8 && !motorDemandActive();++j)advanceAt(traveled+intoTarget,0,18);
+  assert(motorDemandActive());
+  advanceAt(traveled+intoTarget,2,18);
+  assert(search.state==arena::Search::EDGE_BRAKE && !motorDemandActive());
+  traveled+=intoTarget;
   // A tape reading cannot prevent the initial stationary sweep. Holding a
   // perimeter reading must prevent the first wheel command.
   tape(0);assert(send("ARENA 30",token));

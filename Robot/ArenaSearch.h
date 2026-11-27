@@ -13,7 +13,7 @@ void radarLock(int degrees,int rangeMm,int widthMm);
 namespace arena {
 class Search {
  public:
-  enum State { IDLE,SCAN,PIVOT,DRIVE,DONE,EDGE_BRAKE,EDGE_RETRACE,FAULT } state=IDLE;
+  enum State { IDLE,SCAN,PIVOT,DRIVE,TOUCH,DONE,EDGE_BRAKE,EDGE_RETRACE,FAULT } state=IDLE;
   const char* reason="OBJECT_IDLE";
 
   void setEntryClearance(float mm){entryRadius=isfinite(mm)&&mm>0?mm:0;}
@@ -44,6 +44,7 @@ class Search {
     if(locked&&i.now-lastLock>45000){fail("OBJECT_TARGET_ESTIMATE_EXPIRED");return {};}
     if(state==SCAN){acquire(c,i,r);return {};}
     if(state==DRIVE)return drive(c,i,r);
+    if(state==TOUCH)return touch(c,i,r);
     if(i.now-motionAt>8000||wall::displacement(motionPose,i.pose)>c.distanceTolerance){
       fail("OBJECT_PIVOT_DRIFT_OR_TIMEOUT");return {};
     }
@@ -72,6 +73,11 @@ class Search {
 #endif
   static constexpr float rad=maze::PI_F/180;
   static constexpr uint32_t kLifetime=22000;
+  static constexpr float touchHandoffMm=200;
+  static constexpr float nearEchoMm=40;
+  float lastTouchProgress=0;
+  uint32_t touchProgressAt=0;
+  bool sawNearEcho=false;
   enum Purpose {DISCOVER,VERIFY,CORRIDOR,VIEW,RESCAN};
   struct Sweep {
     maze::Pose pose; uint32_t stamp=0;
@@ -436,13 +442,11 @@ class Search {
       if(!locked||i.now-lastLock>kLifetime||fabsf(bearing)>8||fabsf(front-distance)>tolerance){
         if(preview)scan(i,CORRIDOR,-60,60,5);else reacquire(i);return;
       }
-      room=fminf(front,distance)+c.frontSensor-c.front-200;
-      // A stopped estimate can differ by one encoder edge from the
-      // braking threshold, plus rounding of the stored mm return.
-      float arrivalTolerance=c.distanceTolerance+c.distanceTolerance/1.5f+.5f;
-      if(room<=arrivalTolerance){
-        if(room < -arrivalTolerance){fail("OBJECT_STANDOFF_OVERRUN");return;}
-        state=DONE;reason="OBJECT_REACHED";radarAim(0);return;
+      const float gap=front+c.frontSensor-c.front;
+      room=gap-touchHandoffMm;
+      if(room<=2*c.distanceTolerance){
+        if(preview){scan(i,CORRIDOR,-60,60,5);return;}
+        beginTouch(c,i,s,centre,gap);return;
       }
     }
     travel=detour?room:fminf(120,room);
@@ -469,6 +473,69 @@ class Search {
     }
     state=DRIVE;reason=detour?"OBJECT_MOVING_VIEWPOINT":"OBJECT_APPROACHING";
     motionAt=i.now;motionPose=path.pose;followRoute=true;radarAim(0);
+  }
+  void beginTouch(const wall::Config& c,const wall::Input& i,const Sweep& s,int centre,float gap){
+    // Only the continuous, range-matched contour containing the forward ray
+    // can be touched. Check both flanks for other objects in the last straight.
+    int first=centre,last=centre;
+    while(first>0 && adjacent(s.mm[first],s.mm[first-1],s.spacing))--first;
+    while(last+1<s.count && adjacent(s.mm[last],s.mm[last+1],s.spacing))++last;
+    const float span=(last-first+1)*s.spacing*rad;
+    const float width=2*s.mm[centre]*sinf(span*.5f);
+    const float widthTolerance=fmaxf(25,.30f*lastWidth)+s.mm[centre]*s.spacing*rad;
+    if(first==last || fabsf(width-lastWidth)>widthTolerance){reacquire(i);return;}
+    for(int j=0;j<s.count;++j){
+      if((j>=first&&j<=last)||s.mm[j]<=0)continue;
+      float angle=(s.first+j*s.spacing)*rad;
+      float range=s.mm[j]+RADAR_FACE_AHEAD_OF_PIVOT_MM;
+      float forward=c.frontSensor-RADAR_FACE_AHEAD_OF_PIVOT_MM+range*cosf(angle);
+      if(forward<=c.front+gap+c.distanceTolerance && fabsf(range*sinf(angle))<=c.halfWidth+c.margin){
+        chooseView(c,i);return;
+      }
+    }
+    if(edgeKnown){
+      const float dx=edgeContact.x-i.pose.x,dy=edgeContact.y-i.pose.y,h=i.pose.heading;
+      const float along=dx*cosf(h)+dy*sinf(h);
+      if(along>=0 && along<=gap+c.margin && fabsf(dy*cosf(h)-dx*sinf(h))<=c.halfWidth){
+        fail("OBJECT_TOUCH_AT_EDGE");return;
+      }
+    }
+    motionPose=i.pose;motionAt=touchProgressAt=i.now;lastTouchProgress=0;
+    travel=fmaxf(0,gap);sawNearEcho=false;
+    state=TOUCH;reason="OBJECT_TOUCH_APPROACH";radarAim(0);
+  }
+  wall::Speeds touch(const wall::Config& c,const wall::Input& i,const SensorReading& r){
+    float dx=i.pose.x-motionPose.x,dy=i.pose.y-motionPose.y,h=motionPose.heading;
+    float along=dx*cosf(h)+dy*sinf(h),lateral=dy*cosf(h)-dx*sinf(h);
+    float yaw=maze::wrap(i.pose.heading-h);
+    if(fabsf(lateral)+c.radius()*fabsf(yaw)>2*c.distanceTolerance || along< -c.distanceTolerance){
+      fail("OBJECT_DRIVE_DRIFT");return {};
+    }
+    if(along>lastTouchProgress){lastTouchProgress=along;touchProgressAt=i.now;}
+    const float remaining=travel-along;
+    const float expectedEcho=remaining+c.front-c.frontSensor;
+    const bool fresh=r.sequence && (int32_t)(r.sampledMs-motionAt)>0 && i.now-r.sampledMs<350;
+    if(fresh && r.status==RANGE_VALID){
+      const float measured=r.cm*10;
+      const float speed=fmaxf(fabsf(i.leftSpeed),fabsf(i.rightSpeed));
+      if(fabsf(measured-fmaxf(0,expectedEcho))>30+speed*(i.now-r.sampledMs)*.001f){
+        fail("OBJECT_TOUCH_RANGE_CHANGED");return {};
+      }
+      if(measured+c.frontSensor-c.front<=nearEchoMm)sawNearEcho=true;
+    }
+    // Inside the sonar blind zone finish the last few centimetres on
+    // encoders. There is no bumper switch to certify physical contact.
+    const bool close=sawNearEcho && remaining<=nearEchoMm+c.distanceTolerance;
+    if(close && (remaining<=-c.distanceTolerance ||
+        (remaining<=c.distanceTolerance && i.now-touchProgressAt>=300))){
+      state=DONE;reason="OBJECT_TOUCH_ATTEMPTED";return {};
+    }
+    if(remaining<=-c.distanceTolerance){fail("OBJECT_TOUCH_UNCONFIRMED");return {};}
+    if(i.now-motionAt>8000 || i.now-touchProgressAt>1000){fail("OBJECT_TOUCH_NO_PROGRESS");return {};}
+    if(!close && (!fresh || r.status!=RANGE_VALID))return {};
+    const float speed=fminf(c.cruise,remaining>nearEchoMm?65.0f:40.0f);
+    const float steer=wall::limit(yaw-lateral/fmaxf(120,c.front),-.12f,.12f);
+    return {speed*(1-steer),speed*(1+steer)};
   }
   wall::Speeds drive(const wall::Config& c,const wall::Input& i,const SensorReading& r){
     if(i.now-motionAt>6500||i.now-evidenceAt>kLifetime){fail("OBJECT_MOTION_EVIDENCE_EXPIRED");return {};}
@@ -502,7 +569,7 @@ class Search {
       float bearing,distance;relative(c,i,bearing,distance);
       if(fabsf(bearing)>8||fabsf(reading-distance)>fmaxf(35,.10f*distance)+speed*age){reacquire(i);return {};}
     }
-    float room=reading-speed*age+c.frontSensor-c.front-(detour?c.margin:200);
+    float room=reading-speed*age+c.frontSensor-c.front-(detour?c.margin:touchHandoffMm);
     if(room<=c.distanceTolerance){
       if(along>0){traversedStart=motionPose;traversedLength=fminf(travel,along);traversedAt=i.now;hasTraversed=true;}
       if(detour)fail("OBJECT_VIEWPOINT_BLOCKED");else trackScan(c,i);
