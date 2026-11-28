@@ -197,7 +197,7 @@ void setupWireless(){
 }
 void serviceWireless(){uint32_t start=micros();step();uint32_t elapsed=micros()-start;if(elapsed>wifiMaxUs)wifiMaxUs=elapsed;}
 void reportWireless(){
- Serial.print(apReady?F("WIFI_READY http://192.168.4.1 build=tournament-course-v4 max_service_us="):F("WIFI_DISABLED max_service_us="));Serial.print(wifiMaxUs);
+ Serial.print(apReady?F("WIFI_READY http://192.168.4.1 build=tournament-course-v5 max_service_us="):F("WIFI_DISABLED max_service_us="));Serial.print(wifiMaxUs);
  Serial.print(F(" radio_restarts="));Serial.println(radioRestartAttempts);
 }
 void suspendWireless(){} // Runtime transport remains incremental in every mode.
