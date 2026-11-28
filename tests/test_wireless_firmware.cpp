@@ -19,6 +19,12 @@ int main(){
  // The complete page is transferred incrementally; no blocking WiFiS3 calls.
  assert(modemCalls==initialCalls&&Serial2.maxWrite<=16);
  post("CLAIM");run(200);token=wirelessControlToken();post("MODE LINE",token);run(200);assert(mode==LINE);
- radioSilent=true;run(1500);assert(mode==MANUAL&&!motorDemandActive()&&!wirelessControlToken());
+ radioSilent=true;run(1500);assert(mode==LINE && motorDemandActive());
  run(700);assert(!apReady);command("HELLO");assert(controlSession);assert(modemCalls==initialCalls);
+ radioSilent=false;webOutput.clear();webRequests.push_back("GET / HTTP/1.1\r\n\r\n");
+ run(8000);
+ assert(webOutput.find("HTTP/1.1 200 OK")!=std::string::npos);
+ assert(webOutput.substr(webOutput.find("\r\n\r\n")+4)==body);
+ assert(mode==LINE && motorDemandActive() && !wirelessControlToken());
+ assert(modemCalls==initialCalls&&Serial2.maxWrite<=16);
 }

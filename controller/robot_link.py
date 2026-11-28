@@ -7,7 +7,11 @@ import time
 DEFAULTS = dict(power=255, minimum=255, invertA=True, invertB=False,
                 followCm=20, wallCm=10, lineTapeLevel=-1)
 ARROWS = {'Up', 'Down', 'Left', 'Right'}
-MODES = {'MANUAL', 'FOLLOW', 'WALL', 'LINE', 'MAZE', 'STOP_ON_TAPE', 'STOP_AT_END', 'WALL_MAZE', 'RACE', 'OBJECT', 'CALIBRATE'}
+NAVIGATION_COMMANDS = {
+    'ARENA_SEARCH': 'ARENA', 'RADAR_SCAN': 'RADAR SCAN',
+    'TOURNAMENT': 'TOURNAMENT', 'WALLTEST': 'WALLTEST',
+}
+MODES = {*NAVIGATION_COMMANDS, 'MANUAL', 'FOLLOW', 'WALL', 'LINE', 'MAZE', 'STOP_ON_TAPE', 'STOP_AT_END', 'WALL_MAZE', 'RACE', 'OBJECT', 'CALIBRATE'}
 BROWSER_TIMEOUT = .6
 
 
@@ -355,7 +359,7 @@ class RobotLink:
         if not self.serial: return
         try:
             now = self.clock()
-            if now - self.last_browser > BROWSER_TIMEOUT and not self.browser_paused:
+            if now - self.last_browser > BROWSER_TIMEOUT and self.mode not in {*NAVIGATION_COMMANDS, "LINE"} and not self.browser_paused:
                 self._send('STOP')
                 self.browser_paused = True
                 self.keys, self.mode = [], 'MANUAL'
@@ -384,7 +388,7 @@ class RobotLink:
             self._send('HEARTBEAT')
             if not self.ready: return
             if self.mode != self.sent_mode:
-                self._send('MODE ' + self.mode)
+                self._send(NAVIGATION_COMMANDS.get(self.mode, 'MODE ' + self.mode))
                 self.sent_mode = self.mode; self.sent_motion = (0, 0)
             if self.mode == 'MANUAL':
                 motion = wheel_command(self.keys, self.settings['power'])
@@ -427,6 +431,8 @@ class DemoSerial:
                 self.last_log = time.monotonic()
                 self.pending.extend(f'DATA,1000,{self.mode},DEMO,30,20,{self.left},{self.right}\n'.encode())
         elif cmd == 'STOP': self.mode = 'MANUAL'; self.left = self.right = 0
+        elif cmd in NAVIGATION_COMMANDS.values():
+            self.mode = next(mode for mode, command in NAVIGATION_COMMANDS.items() if command == cmd)
         elif cmd.startswith('MODE '): self.mode = cmd.split()[1]
         elif cmd.startswith('DRIVE '): self.left, self.right = map(int, cmd.split()[1:])
         return len(data)

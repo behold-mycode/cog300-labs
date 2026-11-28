@@ -35,9 +35,13 @@ with sync_playwright() as p:
         elif cmd and req.headers.get('x-robot-token')!=str(state['token']): ok=False
         elif cmd in ('PROFILE COURSE','PROFILE FASTER'):
             state.update(mode='MANUAL',state='STOPPED',tune=[170 if cmd.endswith('FASTER') else 142,158 if cmd.endswith('FASTER') else 132,114 if cmd.endswith('FASTER') else 95,95 if cmd.endswith('FASTER') else 79,200,18.82,.2353,.5647,61,98,0])
-        elif cmd=='ARENA 30':state.update(mode='ARENA_SEARCH',state='OBJECT_DISCOVERY_SWEEP')
+        elif cmd in ('WALLTEST','WALLTEST LEFT'):state.update(mode='TOURNAMENT',state='WALL_TEST_STARTED')
+        elif cmd in ('TOURNAMENT','TOURNAMENT LEFT'):state.update(mode='TOURNAMENT',state='TOURNAMENT_LINE')
+        elif cmd=='ARENA':state.update(mode='ARENA_SEARCH',state='OBJECT_DISCOVERY_SWEEP')
         elif cmd=='MODE LINE':state.update(mode='LINE',state='LINE_FOLLOW')
+        elif cmd=='LINESPEED MAX':state['fullLinePower']=1
         elif cmd and cmd.startswith('LINESPEED'):
+            state['fullLinePower']=0
             values=list(map(float,cmd.split()[1:]))
             state['tune'][:4]=values if len(values)==4 else [round(values[0]*v/142) for v in [142,132,95,79]]
         state['ms']+=250
@@ -52,8 +56,19 @@ with sync_playwright() as p:
     expect(page.locator('#irCentre')).to_have_text('TAPE')
     expect(page.locator('#irLeft')).to_have_text('floor')
     expect(page.locator('#irRight')).to_have_text('floor')
+    page.get_by_role('button',name='Start tournament').click()
+    expect(page.locator('#status')).to_contain_text('TOURNAMENT_LINE')
+    assert 'CLAIM' in commands and 'TOURNAMENT' in commands
+    page.locator('#stop').click()
+    expect(page.locator('#message')).to_have_text('Stopped.')
     page.get_by_role('button',name='Take Wi-Fi control').click()
     expect(page.get_by_role('button',name='Start line following')).to_be_enabled()
+    assert page.locator('#fixedLeft').count()==0
+    page.get_by_role('button',name='Test wall following').click()
+    expect(page.locator('#status')).to_contain_text('WALL_TEST_STARTED')
+    assert 'WALLTEST' in commands
+    page.get_by_role('button',name='Start tournament').click()
+    expect(page.locator('#status')).to_contain_text('TOURNAMENT_LINE')
     page.get_by_role('button',name='Start line following').click()
     expect(page.locator('#status')).to_contain_text('LINE_FOLLOW')
     page.wait_for_function("document.querySelector('#status').textContent.includes('Wi-Fi')")
@@ -70,6 +85,9 @@ with sync_playwright() as p:
     page.evaluate('scrollTo(0,0)')
     slider=page.get_by_role('slider',name='Driving speed')
     expect(slider).to_be_enabled()
+    slider.fill('601')
+    page.get_by_role('button',name='Apply driving settings').click()
+    expect(page.locator('#applied')).to_contain_text('MAX')
     slider.fill('300')
     page.get_by_role('button',name='Apply driving settings').click()
     expect(page.locator('#message')).to_contain_text('Speeds applied')
@@ -108,7 +126,8 @@ with sync_playwright() as p:
     page.get_by_role('button',name='STOP',exact=True).click()
     expect(page.locator('#message')).to_have_text('Stopped.')
     expect(page.get_by_role('button',name='Start line following')).to_be_disabled()
-    expect(slider).to_be_disabled()
+    expect(slider).to_be_enabled()
+    page.reload();expect(slider).to_have_value('300')
     # Page fits a narrow phone viewport and all script actions are error-free.
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert not errors,errors
@@ -126,10 +145,21 @@ with sync_playwright() as p:
         page.locator(button).click()
         expect(page.locator('#applied')).to_contain_text(f'driving {speed} mm/s')
         expect(page.locator('#drive0')).to_have_value(str(speed))
+    # One unanswered heartbeat may already have reached the board.
+    page.route(base+'/command',lambda r:r.abort(),times=1)
+    count=commands.count('HEARTBEAT')
+    page.wait_for_function("token===123 && !polling")
+    expect(page.locator('#start')).to_be_enabled()
+    page.wait_for_timeout(900)
+    assert commands.count('HEARTBEAT')>count
+    state.update(mode='MANUAL',state='OBJECT_PIVOT_DRIFT')
+    expect(page.locator('#message')).to_contain_text('Search stopped: OBJECT_PIVOT_DRIFT')
+    state.update(owner='none',token=0)
+    page.wait_for_function('token===123 && !polling')
     page.route(base+'/command',lambda r:r.abort() if r.request.post_data=='HEARTBEAT' else route(r))
     expect(page.locator('#message')).to_contain_text('Connection lost',timeout=4000)
-    expect(page.get_by_role('button',name='Start line following')).to_be_disabled()
-    assert commands.count('CLAIM')==2
+    expect(page.locator('#stop')).to_be_enabled()
+    assert 'WALLTEST' in commands
     expect(page.locator('#irCentre')).to_have_text('—')
     # An observer must not promise the active USB owner's lease will expire.
     state.update(owner='USB',token=0)
@@ -137,7 +167,7 @@ with sync_playwright() as p:
     expect(page.locator('#message')).to_have_text('Stopped.')
     page.route(base+'/command',lambda r:r.abort())
     page.get_by_role('button',name='STOP',exact=True).click()
-    expect(page.locator('#message')).to_contain_text('Use the controlling connection')
+    expect(page.locator('#message')).to_contain_text('STOP unconfirmed')
     browser.close()
 server.shutdown();server.server_close()
 print('PASS Wi-Fi browser: claim/start/stop, tuning, loss, mobile layout, no script errors')

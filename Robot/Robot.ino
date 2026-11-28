@@ -12,6 +12,8 @@ void setup() {
   #if ROBOT_EIGHT_CELL_PROFILE
   applyCourseProfile(false);
   #endif
+  int pace=savedLinePace();
+  if(pace==601)configureFullLinePower(false);else if(pace)configureCoursePace(pace,false);
   if(ROBOT_LINE_ONLY){
     lineTapeLevel=0; // Installed sensors: LOW tape, HIGH floor.
     armBatteryLine();

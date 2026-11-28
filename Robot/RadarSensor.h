@@ -10,11 +10,11 @@
 #define RADAR_LEFT_SIGN 1
 #endif
 static_assert(RADAR_LEFT_SIGN == 1 || RADAR_LEFT_SIGN == -1, "Use +1 or -1 for the mounting direction");
-constexpr int RADAR_MAX_DEGREES = 60;
-constexpr int RADAR_US_PER_DEGREE = 6;
-static_assert(RADAR_CENTER_US - RADAR_MAX_DEGREES * RADAR_US_PER_DEGREE >= 1000 &&
-              RADAR_CENTER_US + RADAR_MAX_DEGREES * RADAR_US_PER_DEGREE <= 2000,
-              "Scanner pulse range must fit the provisional 1-2 ms limits");
+constexpr int RADAR_MAX_DEGREES = 90;
+constexpr int RADAR_ENDPOINT_OFFSET_US = 500;
+static_assert(RADAR_CENTER_US - RADAR_ENDPOINT_OFFSET_US >= 1000 &&
+              RADAR_CENTER_US + RADAR_ENDPOINT_OFFSET_US <= 2000,
+              "Default scanner endpoints must fit the provisional 1-2 ms limits");
 
 bool radarServoCalibration(int rightUs,int centreUs,int leftUs);
 void radarEnable();

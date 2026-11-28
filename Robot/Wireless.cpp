@@ -1,3 +1,4 @@
+#include <limits.h>
 #include "Robot.h"
 #include "WirelessHttp.h"
 #include "RadarSensor.h"
@@ -17,7 +18,7 @@
 // at most 16 UART bytes (~1.4ms at 115200), reads at most 128 buffered bytes,
 // and never waits for a network/modem response. No core/library patches needed.
 namespace {
-enum Operation { ACCEPT, AVAILABLE, RECEIVE, SEND, CLOSE } operation=ACCEPT;
+enum Operation { ACCEPT, AVAILABLE, RECEIVE, SEND, CLOSE, RESET_RADIO, AP_MODE, AP_ADDRESS, AP_START, SERVER_START } operation=ACCEPT;
 wireless::Reply reply;
 wireless::Request request;
 bool apReady=false,pending=false;
@@ -28,19 +29,47 @@ char responseHeader[240]{},statusBody[1050]{};
 const char* responseBody=nullptr;
 size_t responseOffset=0,headerSize=0,bodySize=0,sendingSize=0;
 
+bool retryEnabled=false;
+uint32_t nextRestart=0,radioRestartAttempts=0;
+
+void scheduleRestart(){
+ if(wirelessControlToken()){
+  if(!independentRun()){stopRobot();navigationState="WIFI_RADIO_ERROR";}
+  releaseWirelessControl();
+ }
+ apReady=false;
+ pending=false;
+ serverSocket=clientSocket=-1;
+ request.reset();
+ nextRestart=millis()+3000;
+}
 void radioFailure(){
- apReady=false;pending=false;
- if(wirelessControlToken()){stopRobot();releaseWirelessControl();navigationState="WIFI_RADIO_ERROR";}
- Serial.println(F("WIFI_RADIO_ERROR reset board to retry; USB available"));
+ Serial.println(F("WIFI_RADIO_ERROR retry scheduled"));
+ scheduleRestart();
 }
 void beginOperation(Operation op,int amount=0){
- operation=op;const char* name="";
- switch(op){case ACCEPT:name="SERVERAVAILABLE";break;case AVAILABLE:name="AVAILABLE";break;
- case RECEIVE:name="CLIENTRECEIVE";break;case SEND:name="CLIENTSEND";break;case CLOSE:name="CLIENTCLOSE";break;}
+ operation=op;
+ const char* name="";
+ int n=0;
+ switch(op){
+ case RESET_RADIO:++radioRestartAttempts;name="SOFTRESETWIFI";n=snprintf(transmit,sizeof(transmit),"AT+%s\r\n",name);break;
+ case AP_MODE:name="WIFIMODE";n=snprintf(transmit,sizeof(transmit),"AT+%s=2\r\n",name);break;
+ case AP_ADDRESS:name="SOFTAPCONFIG";n=snprintf(transmit,sizeof(transmit),"AT+%s=192.168.4.1,192.168.4.1,255.255.255.0\r\n",name);break;
+ case AP_START:name="BEGINSOFTAP";n=snprintf(transmit,sizeof(transmit),"AT+%s=%s,%s,1\r\n",name,ROBOT_WIFI_SSID,ROBOT_WIFI_PASSWORD);break;
+ case SERVER_START:name="BEGINSERVER";n=snprintf(transmit,sizeof(transmit),"AT+%s=80\r\n",name);break;
+ case ACCEPT:name="SERVERAVAILABLE";break;
+ case AVAILABLE:name="AVAILABLE";break;
+ case RECEIVE:name="CLIENTRECEIVE";break;
+ case SEND:name="CLIENTSEND";break;
+ case CLOSE:name="CLIENTCLOSE";break;
+ }
+ if(!n){
+  const int socket=op==ACCEPT?serverSocket:clientSocket;
+  n=(op==RECEIVE||op==SEND)?snprintf(transmit,sizeof(transmit),"AT+%s=%d,%d\r\n",name,socket,amount):
+   snprintf(transmit,sizeof(transmit),"AT+%s=%d\r\n",name,socket);
+ }
+ if(n<0 || (size_t)n>=sizeof(transmit)){scheduleRestart();return;}
  char expected[40];snprintf(expected,sizeof(expected),"+%s:",name);reply.begin(op==SEND?"":expected);
- int socket=op==ACCEPT?serverSocket:clientSocket;
- int n=(op==RECEIVE||op==SEND)?snprintf(transmit,sizeof(transmit),"AT+%s=%d,%d\r\n",name,socket,amount):
-  snprintf(transmit,sizeof(transmit),"AT+%s=%d\r\n",name,socket);
  txSize=(size_t)n;txOffset=0;
  if(op==SEND){
   for(int j=0;j<amount;++j){size_t index=responseOffset+j;transmit[txSize++]=index<headerSize?responseHeader[index]:responseBody[index-headerSize];}
@@ -77,7 +106,7 @@ void prepareResponse(){
   char command[96];ok=request.command(command);uint32_t token=0;
   if(ok){bool claim=!strcmp(command,"CLAIM");auto supplied=request.token();
    ok=processWirelessCommand(command,supplied);
-   if(ok&&(claim||supplied==wirelessControlToken()))token=wirelessControlToken();
+   if((ok&&claim)||supplied==wirelessControlToken())token=wirelessControlToken();
   }
   status(ok,token);responseBody=statusBody;
  }
@@ -89,11 +118,26 @@ void prepareResponse(){
 }
 void advance(){
  if(!reply.ok){
-  if(reply.error&&clientSocket>=0&&operation!=CLOSE)beginOperation(CLOSE);
+  if(reply.error&&operation==CLOSE){
+   // A disconnected browser may have already closed this socket.
+   clientSocket=-1;request.reset();nextPoll=millis();
+  }else if(reply.error&&clientSocket>=0)beginOperation(CLOSE);
   else radioFailure();
   return;
  }
  switch(operation){
+ case RESET_RADIO:beginOperation(AP_MODE);break;
+ case AP_MODE:beginOperation(AP_ADDRESS);break;
+ case AP_ADDRESS:beginOperation(AP_START);break;
+ case AP_START:
+  if(atoi(reply.data)!=1){scheduleRestart();return;}
+  beginOperation(SERVER_START);break;
+ case SERVER_START:{
+  char* end=nullptr;
+  long socket=strtol(reply.data,&end,10);
+  if(end==reply.data || *end || socket<0 || socket>INT_MAX){scheduleRestart();return;}
+  serverSocket=(int)socket;apReady=true;nextPoll=millis();
+  Serial.println(F("WIFI_READY http://192.168.4.1"));break;}
  case ACCEPT:
   clientSocket=atoi(reply.data);
   if(clientSocket<0){nextPoll=millis()+20;return;}
@@ -119,8 +163,17 @@ void advance(){
  }
 }
 void step(){
- if(!apReady)return;
- if(!pending){if((int32_t)(millis()-nextPoll)>=0)beginOperation(clientSocket<0?ACCEPT:AVAILABLE);return;}
+ if(!apReady && !pending){
+  if(!retryEnabled)return;
+  for(int n=0;n<128&&Serial2.available();++n){Serial2.read();}
+  if((int32_t)(millis()-nextRestart)>=0)beginOperation(RESET_RADIO);
+  return;
+ }
+ if(!pending){
+  if((int32_t)(millis()-nextPoll)<0)return;
+  beginOperation(clientSocket<0?ACCEPT:AVAILABLE);
+  return;
+ }
  if(txOffset<txSize){
   size_t n=txSize-txOffset;if(n>16)n=16;
   Serial2.write((uint8_t*)transmit+txOffset,n);txOffset+=n;
@@ -132,16 +185,20 @@ void step(){
 }
 void setupWireless(){
  if(strlen(ROBOT_WIFI_PASSWORD)<8||strlen(ROBOT_WIFI_PASSWORD)>63){Serial.println(F("WIFI_DISABLED configure WirelessSecrets.h"));return;}
+ retryEnabled=true;
  WiFi.config(IPAddress(192,168,4,1));
- if(WiFi.beginAP(ROBOT_WIFI_SSID,ROBOT_WIFI_PASSWORD)!=WL_AP_LISTENING){Serial.println(F("WIFI_FAILED USB available"));return;}
+ if(WiFi.beginAP(ROBOT_WIFI_SSID,ROBOT_WIFI_PASSWORD)!=WL_AP_LISTENING){Serial.println(F("WIFI_AP_RETRY"));scheduleRestart();return;}
  std::string result;
- if(!modem.write("+BEGINSERVER:",result,"AT+BEGINSERVER=80\r\n")){Serial.println(F("WIFI_SERVER_FAILED"));return;}
+ if(!modem.write("+BEGINSERVER:",result,"AT+BEGINSERVER=80\r\n")){Serial.println(F("WIFI_SERVER_FAILED"));scheduleRestart();return;}
  serverSocket=atoi(result.c_str());apReady=serverSocket>=0;
- if(apReady)Serial.println(F("WIFI_READY http://192.168.4.1"));
+ if(!apReady){scheduleRestart();return;}
+ nextPoll=millis();
+ Serial.println(F("WIFI_READY http://192.168.4.1"));
 }
 void serviceWireless(){uint32_t start=micros();step();uint32_t elapsed=micros()-start;if(elapsed>wifiMaxUs)wifiMaxUs=elapsed;}
 void reportWireless(){
- Serial.print(apReady?F("WIFI_READY http://192.168.4.1 build=course-arena-pivot-v6 max_service_us="):F("WIFI_DISABLED max_service_us="));Serial.println(wifiMaxUs);
+ Serial.print(apReady?F("WIFI_READY http://192.168.4.1 build=tournament-course-v4 max_service_us="):F("WIFI_DISABLED max_service_us="));Serial.print(wifiMaxUs);
+ Serial.print(F(" radio_restarts="));Serial.println(radioRestartAttempts);
 }
 void suspendWireless(){} // Runtime transport remains incremental in every mode.
 #else

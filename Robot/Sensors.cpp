@@ -36,8 +36,8 @@ static uint32_t aimGeneration = 0, pingGeneration = 0, sampleGeneration = 0;
 static uint32_t aimChangedMs = 0, settleMs = 0;
 
 static int centrePulse = RADAR_CENTER_US;
-static int leftPulse = RADAR_CENTER_US + RADAR_LEFT_SIGN * 60 * RADAR_US_PER_DEGREE;
-static int rightPulse = RADAR_CENTER_US - RADAR_LEFT_SIGN * 60 * RADAR_US_PER_DEGREE;
+static int leftPulse = RADAR_CENTER_US + RADAR_LEFT_SIGN * RADAR_ENDPOINT_OFFSET_US;
+static int rightPulse = RADAR_CENTER_US - RADAR_LEFT_SIGN * RADAR_ENDPOINT_OFFSET_US;
 
 bool radarServoCalibration(int rightUs,int centreUs,int leftUs){
   int rightDelta=rightUs-centreUs,leftDelta=leftUs-centreUs;
@@ -82,7 +82,7 @@ void radarAim(int degrees) {
   aimChangedMs = now;
   ++aimGeneration;
 #if defined(ARDUINO_UNOWIFIR4)
-  radarPwmOk = radarPwm.pulseWidth_us(centrePulse + abs(degrees) * ((degrees < 0 ? rightPulse : leftPulse) - centrePulse) / 60);
+  radarPwmOk = radarPwm.pulseWidth_us(centrePulse + abs(degrees) * ((degrees < 0 ? rightPulse : leftPulse) - centrePulse) / RADAR_MAX_DEGREES);
 #endif
 }
 
@@ -148,10 +148,12 @@ void serviceSensor() {
   }
   const uint32_t interval = radarEnabled && pingInterval < 60 ? 60 : pingInterval;
   if (!pingPending && (uint32_t)(now - lastPingMs) >= interval) {
-    // In the arena the scanner owns the next settled slot. Side units can
-    // still ping during a slew. Wall modes keep their normal round robin.
-    if ((mode==ARENA_SEARCH || mode==RADAR_SCAN) && radarSettled(now))
+    // Arena navigation only consumes the front sonar. Reserve its next ping
+    // rather than spending the slot on the side sonar just before settling.
+    if(mode==ARENA_SEARCH || mode==RADAR_SCAN){
+      if(!radarSettled(now))return;
       nextSensor=FRONT_SENSOR;
+    }
     // Let a fixed sonar use the slot while the scanner is slewing.
     if (nextSensor == FRONT_SENSOR && radarEnabled && !radarSettled(now)) nextSensor = RIGHT_SENSOR;
     lastPingMs = now;

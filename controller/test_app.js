@@ -63,7 +63,7 @@ const frames=()=>requests.filter(r=>r.url.endsWith('/frame'));
   assert.equal(frames().at(-1).body.mode,'MANUAL');
   assert.equal(element('badge').textContent,'Connected');
   const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
-  assert.deepEqual([...html.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]),['LINE','STOP_ON_TAPE','STOP_AT_END','OBJECT','RACE','CALIBRATE','MANUAL']);
+  assert.deepEqual([...html.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]),['LINE','STOP_ON_TAPE','STOP_AT_END','TOURNAMENT','WALLTEST','ARENA_SEARCH','RADAR_SCAN','OBJECT','RACE','CALIBRATE','MANUAL']);
   assert.ok(!html.includes('<form')&&!html.includes('maintenance')&&!html.includes('Calibration'));
   console.log('PASS browser events: connect, keys, combinations, release, modes, stop, blur, repeat, fields, visibility, sequence');
 })().catch(error=>{console.error(error);process.exitCode=1;});

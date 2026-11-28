@@ -1,6 +1,8 @@
 #include "Robot.h"
 #include <math.h>
 #include "LineWheelControl.h"
+#include "Tournament.h"
+static Tournament tournament;
 static bool batteryLinePending=false;
 static uint32_t batteryLineArmedAt=0;
 static line::Follower lineFollower;
@@ -10,6 +12,8 @@ static line::Input lineInput(){
   i.appliedLeft=motorLeft;i.appliedRight=motorRight;lineWheels.observe(i);return i;
 }
 
+static bool fullLinePower=false;
+static unsigned stalledWheels=0;
 Mode mode=MANUAL;
 NavigationConfig navigationConfig;
 maze::Explorer explorer;
@@ -23,18 +27,33 @@ static void hold(const char* reason) { stopMotor();navigationState=reason; }
 static bool feedbackReady() { return encodersEnabled()&&odometry.configured&&odometry.sampled; }
 const char* modeName() {
   switch(mode) {
-    case RADAR_SCAN:return "RADAR_SCAN";
+    case TOURNAMENT:return "TOURNAMENT";case RADAR_SCAN:return "RADAR_SCAN";
     case ARENA_SEARCH:return "ARENA_SEARCH";case CALIBRATE:return "CALIBRATE";case OBJECT:return "OBJECT";case RACE:return "RACE";case WALL_MAZE:return "WALL_MAZE";case FOLLOW:return "FOLLOW";case WALL:return "WALL";case LINE:return "LINE";
     case MAZE:return "MAZE";case STOP_ON_TAPE:return "STOP_ON_TAPE";case STOP_AT_END:return "STOP_AT_END";
     default:return "MANUAL";
   }
 }
 void cancelNavigation() {
+  if(mode==TOURNAMENT)radarAim(0);
   if(mode==ARENA_SEARCH||mode==RADAR_SCAN)cancelArenaSearch();
   batteryLinePending=false;lineFollower.stop();lineWheels.reset();cancelAutomaticSetup();raceNavigator.stop();objectSearch.stop();standaloneActive=false;explorer.pause();pauseWall();mode=MANUAL;progress.reset();wallMotion.cancel();wallTurning=false;
   navigationState="STOPPED";
 }
 void stopRobot() { cancelNavigation();stopMotor(); }
+bool startTournament(bool wallOnly) {
+  if(lineTapeLevel<0)lineTapeLevel=0; // Installed IR modules read LOW on tape.
+  stalledWheels=0;
+  const bool previous=lineFollower.config.allowOffTapeStart;
+  lineFollower.config.allowOffTapeStart=true;
+  startNavigation(LINE);
+  lineFollower.config.allowOffTapeStart=previous;
+  if(mode!=LINE)return false;
+  radarEnable();
+  if(!radarReady()){stopRobot();navigationState="TOURNAMENT_SERVO_REQUIRED";return false;}
+  tournament.begin(wallOnly);mode=TOURNAMENT;
+  navigationState=wallOnly?"WALL_TEST_STARTED":"TOURNAMENT_LINE";
+  return true;
+}
 void startNavigation(Mode selected) {
   stopRobot();
   if(selected!=WALL_MAZE&&selected!=RACE&&selected!=MANUAL)wallNavigator.invalidate();
@@ -116,19 +135,17 @@ static void followWall() {
 void serviceNavigation() {
   if(mode==MANUAL) return;
   if(automaticSetupActive()){serviceAutomaticSetup();return;}
-  if((mode==MAZE||mode==WALL_MAZE||mode==RACE||mode==LINE||mode==OBJECT||mode==STOP_AT_END||mode==STOP_ON_TAPE) && !feedbackReady()) { hold("ENCODERS_REQUIRED");return; }
+  if((mode==TOURNAMENT||mode==MAZE||mode==WALL_MAZE||mode==RACE||mode==LINE||mode==OBJECT||mode==STOP_AT_END||mode==STOP_ON_TAPE) && !feedbackReady()) { hold("ENCODERS_REQUIRED");return; }
   if(feedbackReady() && !progress.check(odometry.pose,
       {(int8_t)(motorLeft>0?1:motorLeft<0?-1:0),(int8_t)(motorRight>0?1:motorRight<0?-1:0)},
       millis(),navigationConfig.stallMs)) {
-    if(mode==ARENA_SEARCH){
-      static char stallReason[96];
-      const bool left=progress.leftQuietMs(millis())>=navigationConfig.stallMs;
-      const bool right=progress.rightQuietMs(millis())>=navigationConfig.stallMs;
-      snprintf(stallReason,sizeof(stallReason),"%s_STALL_%s_PWM_%d_%d",navigationState,
-               left&&right?"BOTH":left?"LEFT":"RIGHT",motorLeft,motorRight);
-      stopRobot();navigationState=stallReason;return;
+    stalledWheels=(progress.leftQuietMs(millis())>=navigationConfig.stallMs?1:0) |
+                  (progress.rightQuietMs(millis())>=navigationConfig.stallMs?2:0);
+
+    if(mode!=TOURNAMENT && mode!=LINE && mode!=ARENA_SEARCH){
+      if(mode==WALL_MAZE)wallNavigator.fail("ENCODER_STALL");else explorer.fail("ENCODER_STALL");
+      stopRobot();navigationState="ENCODER_STALL";return;
     }
-    if(mode==WALL_MAZE)wallNavigator.fail("ENCODER_STALL");else explorer.fail("ENCODER_STALL");stopRobot();navigationState="ENCODER_STALL";return;
   }
   if(mode==RADAR_SCAN){serviceBench();return;}
   if(mode==ARENA_SEARCH){serviceArenaSearch();return;}
@@ -144,10 +161,31 @@ void serviceNavigation() {
     else {requestMotor(settings.power,settings.power);navigationState="SEEKING_TAPE";}
     return;
   }
-  if(mode==LINE||mode==STOP_AT_END){
+  if(mode==TOURNAMENT){
+    if(tournament.stage!=Tournament::LINE_STAGE){
+      if(tournament.wallStep())startArenaSearch();
+      return;
+    }
+    if(tournament.atWall()){navigationState="TOURNAMENT_WALL_ENTRY";return;}
+  }
+  if(mode==LINE||mode==TOURNAMENT||mode==STOP_AT_END){
     if(mode==STOP_AT_END&&!lineMask()){stopRobot();navigationState="TAPE_ENDED";return;}
     auto input=lineInput();
-    auto power=lineWheels.step(lineFollower.step(input),input,settings.power);
+    const auto targets=lineFollower.step(input);
+    auto power=lineWheels.step(targets,input,settings.power);
+    if(fullLinePower){
+      const float fastest=fmaxf(fabsf(targets.left),fabsf(targets.right));
+      if(fastest>0){
+        power.left=lroundf(settings.power*targets.left/fastest);
+        power.right=lroundf(settings.power*targets.right/fastest);
+      }
+    }
+    if(mode==TOURNAMENT){
+      // Break static friction on a commanded wheel. Its next encoder edge
+      // immediately returns that wheel to its selected line profile.
+      if(power.left>0 && progress.leftQuietMs(millis())>=250)power.left=settings.power;
+      if(power.right>0 && progress.rightQuietMs(millis())>=250)power.right=settings.power;
+    }
     navigationState=lineFollower.reason;requestMotor(power.left,power.right);
     if(lineFollower.state==line::Follower::STOPPED){const char*why=lineFollower.reason;stopRobot();navigationState=why;}
     return;
@@ -198,6 +236,10 @@ void serviceObservation() {
   Serial.print(',');Serial.print(motorLeft);Serial.print(',');Serial.print(motorRight);Serial.print(',');Serial.print(odometry.configured?1:0);reportWallTrace();
 }
 
+void configureFullLinePower(bool keepRunning){
+  if(!keepRunning)stopRobot();
+  fullLinePower=true;
+}
 void configureCoursePace(float pace, bool keepRunning) {
   const float scale = pace / 142.f;
   const float recovery = fminf(400.f, fmaxf(30.f, roundf(132.f * scale)));
@@ -238,6 +280,7 @@ void serviceBatteryLine(){
 
 void configureLineSpeeds(float cruise,float turn,float correction,float capture,bool keepRunning){
   if(!keepRunning)stopRobot();
+  fullLinePower=false;
   auto& c=lineFollower.config;
   c.cruiseSpeed=cruise;c.turnSpeed=turn;c.correctionSpeed=correction;c.captureSpeed=capture;
 }
@@ -257,26 +300,26 @@ void reportLineTuning(){
 
 void lineWirelessStatus(char* out,size_t size){
  const auto& c=lineFollower.config;auto i=lineInput();
- snprintf(out,size,"\"phase\":%d,\"speed\":[%.1f,%.1f],\"tune\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%d,%d,%d]",
-  (int)lineFollower.state,i.leftSpeed,i.rightSpeed,c.cruiseSpeed,c.turnSpeed,c.correctionSpeed,c.captureSpeed,
+ snprintf(out,size,"\"stallWheels\":%u,\"fullLinePower\":%d,\"phase\":%d,\"speed\":[%.1f,%.1f],\"tune\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%d,%d,%d]",
+  stalledWheels,fullLinePower?1:0,(int)lineFollower.state,i.leftSpeed,i.rightSpeed,c.cruiseSpeed,c.turnSpeed,c.correctionSpeed,c.captureSpeed,
   lineWheels.referenceSpeed,lineWheels.feedForwardOffset,lineWheels.kp,lineWheels.ki,lineWheels.startPower,lineWheels.cruise,lineWheels.minimum);
 }
 
-static int pivotBreakaway(int pwm,float measuredSpeed,bool moved,uint32_t quietMs) {
-  // Apply breakaway torque until this wheel's first encoder edge. If it
-  // sticks again, allow 250 ms between edges before repeating the boost.
-  const uint32_t retryDelay=moved?250:0;
-  if(!pwm || pwm*measuredSpeed>0 || quietMs<retryDelay)return pwm;
-  const int floor=quietMs-retryDelay>=200?255:245;
-  return abs(pwm)>=floor?pwm:(pwm>0?floor:-floor);
-}
-void driveArenaWheels(float left, float right,bool pivot) {
+// Course manoeuvres specify wheel ratios against a 140 mm/s reference.
+// Preserve the inside/outside ratio even at MAX and during breakaway.
+float coursePace(){return fullLinePower?600.f:lineFollower.config.cruiseSpeed;}
+void driveArenaWheels(float left,float right,bool speedLimited){
   const auto input=lineInput();
-  auto power=lineWheels.step({left,right},input,settings.power);
-  if(pivot){
-    const auto now=millis();
-    power.left=pivotBreakaway(power.left,input.leftSpeed,progress.leftMoved(),progress.leftQuietMs(now));
-    power.right=pivotBreakaway(power.right,input.rightSpeed,progress.rightMoved(),progress.rightQuietMs(now));
+  const float peak=fmaxf(fabsf(left),fabsf(right));
+  if(!peak){lineWheels.step({},input,settings.power);requestMotor(0,0);return;}
+  const float denominator=fmaxf(140.f,peak);
+  const float scale=coursePace()/denominator;
+  auto pwm=lineWheels.step({left*scale,right*scale},input,settings.power);
+  const auto now=millis();
+  if((fullLinePower && !speedLimited) ||
+     (left && progress.leftQuietMs(now)>=200) || (right && progress.rightQuietMs(now)>=200)){
+    pwm.left=lroundf(settings.power*left/denominator);
+    pwm.right=lroundf(settings.power*right/denominator);
   }
-  requestMotor(power.left,power.right);
+  requestMotor(pwm.left,pwm.right);
 }

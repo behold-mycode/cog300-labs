@@ -38,7 +38,7 @@ struct NavigationConfig {
   float frontStopCm=20,wallBandCm=2;
   uint32_t stallMs=1500; // Failure deadline, never a movement duration.
 };
-enum Mode { MANUAL,FOLLOW,WALL,LINE,MAZE,STOP_ON_TAPE,STOP_AT_END,WALL_MAZE,RACE,OBJECT,CALIBRATE,ARENA_SEARCH,RADAR_SCAN };
+enum Mode { MANUAL,FOLLOW,WALL,LINE,MAZE,STOP_ON_TAPE,STOP_AT_END,WALL_MAZE,RACE,OBJECT,CALIBRATE,ARENA_SEARCH,RADAR_SCAN,TOURNAMENT };
 extern Settings settings;
 extern NavigationConfig navigationConfig;
 extern Mode mode;
@@ -46,6 +46,7 @@ extern const char* navigationState;
 float lineSensorOffset();
 void armBatteryLine();void serviceBatteryLine();
 bool configureLineDrive(int cruise,int minimum);
+void configureFullLinePower(bool keepRunning);
 void configureCoursePace(float pace, bool keepRunning);
 void applyCourseProfile(bool faster);
 void reportLineControl();void reportLineTuning();
@@ -101,10 +102,15 @@ void lineWirelessStatus(char* out,size_t size);
 
 void reportWireless();
 
-bool startArenaSearch(unsigned clearanceMm);
+bool startTournament(bool wallOnly=false);
+inline bool independentRun(){return mode==TOURNAMENT || mode==ARENA_SEARCH || mode==LINE || mode==RADAR_SCAN;}
+void saveLinePace(int pace);int savedLinePace();
+bool startArenaSearch();
+
 void cancelArenaSearch();
 void serviceArenaSearch();
 void radarWirelessStatus(char* out,size_t size);
 bool radarStartBench();
 void serviceBench();
-void driveArenaWheels(float left, float right,bool pivot);
+float coursePace();
+void driveArenaWheels(float left,float right,bool speedLimited=false);

@@ -21,8 +21,8 @@ int main(){
  // Motor calibration still stops; a speed change while stopped never starts.
  assert(wifi("LINECFG 240 0",token));assert(mode==MANUAL&&!motorDemandActive());
  assert(wifi("LINESPEED 250 250 250 125",token));assert(mode==MANUAL);
- assert(wifi("MODE LINE",token));nowMs+=1500;serviceControlTimeout();
- assert(mode==MANUAL&&!motorDemandActive());
+ assert(wifi("MODE LINE",token));nowMs+=10001;serviceControlTimeout();
+ assert(mode==LINE && !wirelessControlToken());
  assert(!wifi("LINESPEED 300 250 250 125",token));
  // Both presets restore the course calibration, including after custom tuning.
  assert(wifi("CLAIM"));token=wirelessControlToken();
@@ -30,6 +30,7 @@ int main(){
  assert(wifi("LINEMOTOR 350 150 2 3 99",token));
  assert(!wifi("PROFILE FASTER",token+1));
  assert(wifi("MODE LINE",token));
+ assert(wifi("STOP"));assert(wifi("CLAIM"));token=wirelessControlToken();
  assert(wifi("PROFILE FASTER",token));
  assert(mode==MANUAL && !motorDemandActive() && wirelessControlToken()==token);
  assert(lineFollower.config.cruiseSpeed==170 && lineFollower.config.turnSpeed==158);
@@ -52,6 +53,25 @@ int main(){
  input.tape=0;
  auto recovery=lineFollower.step(input);
  assert(recovery.left==0 && recovery.right==186);
+ tape(7); // All three floor sensors currently see bare floor.
+ assert(wifi("TOURNAMENT LEFT",token) && mode==TOURNAMENT);
+ assert(wifi("LINESPEED MAX",token));
+ tape(5);serviceNavigation();assert(wantedLeft==255 && wantedRight==255);
+ tape(1);serviceNavigation();assert(wantedLeft>0 && wantedLeft<255 && wantedRight==255);
+ tape(3);serviceNavigation();assert(wantedLeft==0 && wantedRight==255);
+ assert(wifi("LINESPEED 142",token) && mode==TOURNAMENT && !fullLinePower);
+ tape(5);serviceNavigation();serviceMotor();
+ nowMs+=10;serviceNavigation();serviceMotor();
+ nowMs+=260;serviceNavigation();serviceMotor();
+ assert(motorLeft==settings.power && motorRight==settings.power);
+ odometry.pose.left+=10;odometry.pose.right+=10;nowMs+=20;serviceNavigation();serviceMotor();
+ assert(motorLeft<settings.power && motorRight<settings.power);
+ for(int n=0;n<20 && mode==TOURNAMENT;++n){
+   nowMs+=100;odometry.pose.right+=5;
+   assert(wifi("HEARTBEAT",token));serviceNavigation();serviceMotor();
+ }
+ assert(mode==TOURNAMENT && stalledWheels==1 && motorDemandActive());
+ assert(savedLinePace()==142);
  assert(wifi("RELEASE",token));
  // Changing odometry scale resets its coordinate origin, so a viewer must
  // receive a new epoch rather than draw a line back to zero.

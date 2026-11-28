@@ -38,3 +38,18 @@ bool loadCalibration(){
  settings=c.motors;lineTapeLevel=c.tape;wallNavigator.config=c.wall;wheelVelocity.config=c.velocity;raceConfig=c.race;
  resetWallFeedback();saved=true;return true;
 }
+
+// Keep the pace separately so changing it never requires full maze calibration.
+namespace {
+constexpr int paceAddress=2048;
+static_assert(sizeof(persistent::Record<Calibration>)<paceAddress,"Pace overlaps calibration");
+struct PaceRecord {uint32_t tag;uint16_t pace,check;};
+}
+int savedLinePace(){
+ PaceRecord r{};EEPROM.get(paceAddress,r);
+ return r.tag==0x50414345 && uint16_t(~r.pace)==r.check && r.pace>=30 && r.pace<=601?r.pace:0;
+}
+void saveLinePace(int pace){
+ if(savedLinePace()==pace)return;
+ PaceRecord r{0x50414345,uint16_t(pace),uint16_t(~pace)};EEPROM.put(paceAddress,r);
+}

@@ -86,10 +86,11 @@ window.addEventListener('keydown',event=>{
   pressed.add(event.code);mode='MANUAL';$('mode').value='MANUAL';paintKeys();void sendFrame();
 });
 window.addEventListener('keyup',event=>{if(mapping[event.code]&&pressed.delete(event.code)){paintKeys();void sendFrame();}});
-window.addEventListener('blur',stop);
-window.addEventListener('pagehide',stop);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
-document.addEventListener('focusin',event=>{if(event.target.closest('input,select,textarea'))stop();});
+const releaseManualDrive=()=>{if(mode==='MANUAL')stop()};
+window.addEventListener('blur',releaseManualDrive);
+window.addEventListener('pagehide',releaseManualDrive);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseManualDrive();});
+document.addEventListener('focusin',event=>{if(event.target.closest('input,select,textarea'))releaseManualDrive();});
 setInterval(async()=>{
   if(framePending)return;framePending=true;
   try{if(owner)await sendFrame();else render(await api('state'));}catch(error){showError(error);}finally{framePending=false;}
