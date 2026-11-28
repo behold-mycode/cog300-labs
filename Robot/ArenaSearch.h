@@ -144,7 +144,7 @@ private:
       best={rank,width,i.pose.x+c.frontSensor*cosf(h)+mm[middle]*cosf(h+angle),
                        i.pose.y+c.frontSensor*sinf(h)+mm[middle]*sinf(h+angle)};
     }
-    if(sweeps<2 && !(best.rank==3 && best.width>=3.2f*c.halfWidth)){
+    if(sweeps<2 && (!best.rank || (partialSide && best.rank<3))){
       if(partialSide)turn(i,partialSide*60,false);
       else if(mm[count/2]>0 && mm[count/2]<200){
         const int side=mm[count/4]>mm[3*count/4]?-1:1;
