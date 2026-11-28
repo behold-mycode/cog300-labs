@@ -72,7 +72,40 @@ static void followCircle(float pace, float radius) {
       pace, radius, arc * 180 / maze::PI_F, minGap);
 }
 
+static void followStraight(float initialClearance) {
+  setup();
+  serviceOdometry();
+  tape(7);
+  configureCoursePace(300,false);
+  assert(startTournament(true));
+  auto& p=odometry.pose;
+  p={};
+  const auto& car=hardware::CAR;
+  p.y=-car.halfWidth-initialClearance;
+  // Straight wall at y=0. Start too close or too far and sample each sonar
+  // on alternating slots while the chassis responds to the requested PWM.
+  float vl=0,vr=0;
+  for(int k=0;k<1200;++k){
+    nowMs+=5;
+    if(k%28==0){
+      float d=(-p.y-car.sideSonarX*sinf(p.heading))/cosf(p.heading)-car.sideSonarY;
+      acceptReading(1,lroundf(d/10),lroundf(d*5.8f));
+    }
+    if(k%28==14)acceptReading(0,150,8700);
+    serviceNavigation();serviceMotor();
+    auto wheel=[](int pwm){return abs(pwm)<45?0.f:copysignf((abs(pwm)-25)*5.f,pwm);};
+    vl+=wall::limit(wheel(motorLeft)-vl,-7,7);
+    vr+=wall::limit(wheel(motorRight)-vr,-7,7);
+    const float ds=(vl+vr)*.0025f,dh=(vr-vl)*.005f/car.track;
+    p.x+=ds*cosf(p.heading+dh*.5f);p.y+=ds*sinf(p.heading+dh*.5f);p.heading+=dh;
+    p.left+=vl*.005f;p.right+=vr*.005f;p.path+=fabsf(ds);
+    if(k>800)assert(fabsf(-p.y-car.halfWidth-150)<20);
+  }
+}
+
 int main() {
+  followStraight(100);
+  followStraight(220);
   for (float radius : {45.f, 90.f, 200.f})
     for (float pace : {142.f, 300.f, 450.f, 600.f, 601.f})
       followCircle(pace, radius);

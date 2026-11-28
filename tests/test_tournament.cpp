@@ -23,7 +23,11 @@ static void checkWall(bool left){
   serviceAt(0,2,80,20);
   for(int n=0;n<12;++n)serviceNavigation();
   assert(tournament.stage==Tournament::LINE_STAGE);
-  serviceAt(10,2,80,20);serviceAt(20,2,80,20);
+  if(left){
+    serviceAt(10,2,80,-1);
+    nowMs+=200; // Let the forward head finish centering after the arena run.
+    serviceAt(20,2,22,20);
+  }else serviceAt(20,2,80,20);
   assert(tournament.stage==Tournament::WALL_STAGE);
   float path=20;
   for(int n=0;n<10;++n)serviceAt(path+=4,2,radarBearing()==90?19:60,12);
@@ -79,6 +83,9 @@ int main(){
   char arenaOnly[]="TOURNAMENT ARENA";
   assert(processWirelessCommand(arenaOnly,wirelessControlToken()));
   scanScene(1000,false);
+  assert((search.state==arena::Search::DRIVE || search.state==arena::Search::ALIGN) && plotLock[1]>0);
+  assert(startArenaSearch());
+  for(int j=0;j<240 && search.state==arena::Search::SCAN;++j)serviceAt(1000,0,100,90);
   assert(search.state==arena::Search::EXPLORE && !plotLock[1]);
   serviceAt(1260,0,120,90);assert(search.state==arena::Search::SCAN);
   scanScene(1260,true);
