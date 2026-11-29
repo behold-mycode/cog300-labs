@@ -62,19 +62,14 @@ public:
     constexpr float targetCm = 10.f;
     constexpr float openingCm = 24.f;
     if (left.status != RANGE_VALID) {
-      haveSide = false;
       openingSamples = 0;
-      rate = 0;
+      sideRate = 0;
+      leftAt = 0;
     } else if (left.sequence != lastSideSequence) {
-      const uint32_t elapsed = left.sampledMs - leftAt;
-      if (!haveSide || !elapsed || elapsed >= STALE_MS) {
-        rate = 0;
-        openingSamples = 0;
-      } else {
-        const float slope = wall::limit((left.cm - lastLeft) * 1000.f / elapsed, -30.f, 30.f);
-        rate += .4f * (slope - rate);
-      }
-      haveSide = true;
+      const uint32_t dt = left.sampledMs-leftAt;
+      sideRate = leftAt && dt && dt < STALE_MS ?
+          wall::limit(1000.f*(left.cm-lastLeft)/dt, -30.f, 30.f) : 0.f;
+      if (dt >= STALE_MS) openingSamples = 0;
       if (left.cm < openingCm) openingSamples = 0;
       else if (openingSamples < 2) ++openingSamples;
       lastSideSequence = left.sequence;
@@ -87,7 +82,6 @@ public:
       approachOpening = openingSamples == 2;
     if (!openingSamples) approachOpening = false;
     const bool openLeft = approachOpening && openingSamples == 2;
-    if (frontBlocked && front.status == RANGE_VALID && front.cm >= 28.f) rate = 0;
     frontBlocked = front.status != RANGE_VALID || front.cm < 28.f;
     const bool uncertainSide = left.status != RANGE_VALID ||
                                (left.cm >= openingCm && openingSamples < 2);
@@ -122,7 +116,6 @@ public:
       const bool clear = front.status == RANGE_VALID && front.cm >= 28.f &&
                          left.status == RANGE_VALID && left.cm >= 8.f;
       if (serviceRecovery(clear)) return false;
-      rate = 0;
     }
     if (front.status != RANGE_VALID || lostCloseWall || (frontBlocked && uncertainSide)) {
       driveArenaWheels(0, 0);
@@ -144,15 +137,14 @@ public:
       navigationState = "TOURNAMENT_STEER_LEFT";
     } else {
       if (left.status == RANGE_VALID) {
-        steer = wall::limit(.021f * (fminf(left.cm, openingCm) - targetCm) + .021f * rate, -.48f, .30f);
+        steer = wall::limit(.021f * (fminf(left.cm, openingCm) - targetCm) + .014f * sideRate, -.48f, .30f);
       }
-      if (uncertainSide || fabsf(steer) > .02f) outer = fminf(outer, 220.f);
+      if (uncertainSide) outer = fminf(outer, 220.f);
       navigationState = steer > 0 ? "TOURNAMENT_STEER_LEFT" :
                         steer < 0 ? "TOURNAMENT_STEER_RIGHT" : "TOURNAMENT_LEFT_WALL";
     }
-    // The side transducer sits 15 mm inside the chassis edge. Preserve
-    // PD on slight variations; progressively unload the inside wheel as
-    // the body runs out of clearance, even when the front sonar sees past it.
+    // The transducer sits 15 mm inside the chassis. Tighten the turn
+    // as body clearance shrinks, even when the front sonar sees past the wall.
     if (left.status == RANGE_VALID && left.cm < 8.f) {
       steer = fminf(steer, -wall::limit((8.f - left.cm) / 5.f, 0.f, 1.f));
       if (!frontBlocked) navigationState = "TOURNAMENT_STEER_RIGHT";
@@ -218,8 +210,7 @@ private:
     return true;
   }
   int openingSamples = 0;
-  bool haveSide = false;
-  float lastLeft = 10, rate = 0;
+  float lastLeft = 10, sideRate = 0;
   bool testOnly=false,exitArmed=false,frontBlocked=false;
   uint32_t floorAt=0,sideSequence=0,leftAt=0,lastSideSequence=0;
   unsigned sideCount=0;

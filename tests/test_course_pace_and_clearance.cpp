@@ -47,6 +47,10 @@ int main(){
     if(arena)assert(wantedRight==255 && wantedLeft>70 && wantedLeft<85);
     else assert(wantedRight>wantedLeft && wantedLeft>0);
   }
+  const int cruisePwm=straightPower(351,false);
+  stopRobot();assert(startTournament(true));nowMs+=500;
+  wallFrame(0,12,80);
+  assert(wantedRight==cruisePwm && wantedLeft<wantedRight);
   char claim[]="CLAIM",wall[]="WALLSPEED 480",arena[]="ARENASPEED MAX",line[]="LINESPEED 200";
   stopRobot();assert(processWirelessCommand(claim,0));
   auto token=wirelessControlToken();

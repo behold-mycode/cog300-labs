@@ -411,6 +411,12 @@ void driveArenaWheels(float left,float right,bool speedLimited){
                          ((full && !speedLimited) || (pwm.left==settings.power && pwm.right==settings.power)));
   if (tracking) {
     const int floor = settings.power < wallRollingPwm ? settings.power : wallRollingPwm;
+    // At the power ceiling, retain the requested turn even if both wheel
+    // speed loops ask for full duty.
+    if (leftTarget > rightTarget && pwm.left == settings.power)
+      pwm.right = fminf(pwm.right, lroundf(pwm.left * rightTarget / leftTarget));
+    if (rightTarget > leftTarget && pwm.right == settings.power)
+      pwm.left = fminf(pwm.left, lroundf(pwm.right * leftTarget / rightTarget));
     if (leftTarget > 0 && pwm.left < floor) pwm.left = floor;
     if (rightTarget > 0 && pwm.right < floor) pwm.right = floor;
     if (feedbackReady()) {
