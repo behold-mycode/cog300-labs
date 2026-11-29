@@ -3,7 +3,7 @@
 #include "RadarSensor.h"
 
 void radarPoint(uint16_t sweep,int degrees,int mm,int segment);
-void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench);
+void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench,int groups);
 
 namespace arena {
 class Search {
@@ -39,43 +39,51 @@ class Search {
       }
       return {-85,-85};
     }
-    if(state==TURN_INWARD || state==ALIGN){
+    if(state==TURN_INWARD){
       const float error=maze::wrap(targetHeading-i.pose.heading);
       if(fabsf(error)<=6*rad || i.now-motionAt>=3500){
-        if(state==TURN_INWARD && tape){
+        if(tape){
           motionAt=i.now;motionPose=i.pose;state=EDGE_RETRACE;reason="OBJECT_BACKING_OFF_TAPE";
           return {-85,-85};
         }
-        if(state==TURN_INWARD){begin(i);return {};}
-        if(fabsf(error)>6*rad)targetHeading=i.pose.heading;
-        state=DRIVE;reason="OBJECT_CHARGING";
+        begin(i);return {};
       }else{
         const float speed=error>0?95.f:-95.f;
         return {-speed,speed};
       }
     }
+    if(state==ALIGN){
+      if(alignToObject){
+        targetHeading=atan2f(targetY-i.pose.y,targetX-i.pose.x);
+      }
+      if(fabsf(maze::wrap(targetHeading-i.pose.heading))<=6*rad){
+        state=DRIVE;reason="OBJECT_CHARGING";
+      }
+    }
     // A close obstruction gets a new travel heading within this same pass.
     // Only the tape recovery can start another sweep.
-    if(r.status==RANGE_VALID && r.sequence!=lastSequence && i.now-r.sampledMs<350 &&
+    if((state!=ALIGN || alignToObject) && r.status==RANGE_VALID && r.sequence!=lastSequence && i.now-r.sampledMs<350 &&
        r.cm>0 && r.cm<=12){
       lastSequence=r.sequence;
       targetHeading=i.pose.heading-45.f*rad;
-      motionAt=i.now;state=ALIGN;reason="OBJECT_CLEAR_OBSTRUCTION";
-      return {95,-95};
+      alignToObject=false;state=ALIGN;reason="OBJECT_CLEAR_OBSTRUCTION";
     }
     const float correction=wall::limit(maze::wrap(targetHeading-i.pose.heading)*130,-70,70);
-    return {140-correction,140+correction};
+    // Keep the outside wheel at the requested pace. Both wheels pull
+    // forward, including when initially aimed well off the target bearing.
+    return {140.f-fmaxf(0.f,correction),140.f+fminf(0.f,correction)};
   }
 public:
   static constexpr float rad=maze::PI_F/180;
   static constexpr int spacing=3,count=2*RADAR_MAX_DEGREES/spacing+1;
-  struct Candidate { int rank=0;float width=0,angle=0;int range=0,first=-1,last=-1; };
+  struct Candidate { int rank=0;float width=0,angle=0;int range=0,first=-1,last=-1,groups=0; };
 private:
   int16_t mm[count]={};
   uint16_t sweep=0;
   uint32_t aimedAt=0,lastSequence=0,motionAt=0;
   int index=0,segment=0,edgeDirection=1;
-  float targetHeading=0;
+  float targetHeading=0,targetX=0,targetY=0;
+  bool alignToObject=false;
   maze::Pose motionPose;
   void startSweep(const wall::Input& i){
     ++sweep;index=segment=0;aimedAt=i.now;
@@ -128,6 +136,7 @@ private:
 public:
   static Candidate choose(const int16_t* mm){
     Candidate best;
+    int groups=0;
     for(int n=0;n<count;){
       if(mm[n]<=0){++n;continue;}
       const int first=n++;
@@ -146,9 +155,11 @@ public:
       // Uniform background across the whole sweep supplies no object bearing.
       if(left && right)continue;
       const int rank=foreground(mm,first,n)?3:clipped?2:1;
+      if(rank>=2)++groups;
       if(rank<best.rank || (rank==best.rank && width<=best.width))continue;
       best={rank,width,angle,mm[middle],first,n-1};
     }
+    best.groups=groups;
     return best;
   }
 private:
@@ -157,8 +168,13 @@ private:
     const float turnAngle=best.rank?atan2f(best.range*sinf(best.angle),
                                           c.frontSensor+best.range*cosf(best.angle)):0.f;
     targetHeading=i.pose.heading+turnAngle;
+    alignToObject=best.rank>0;
+    if(alignToObject){
+      targetX=i.pose.x+c.frontSensor*cosf(i.pose.heading)+best.range*cosf(i.pose.heading+best.angle);
+      targetY=i.pose.y+c.frontSensor*sinf(i.pose.heading)+best.range*sinf(i.pose.heading+best.angle);
+    }
     radarComplete(mm,best.first,best.last,best.rank,lroundf(best.angle/rad),best.range,
-                  lroundf(best.width),lroundf(turnAngle/rad),false);
+                  lroundf(best.width),lroundf(turnAngle/rad),false,best.groups);
     motionAt=i.now;radarAim(0);
     state=fabsf(maze::wrap(targetHeading-i.pose.heading))>6*rad?ALIGN:DRIVE;
     reason=state==ALIGN?"OBJECT_AIMING":best.rank?"OBJECT_CHARGING":"OBJECT_FORWARD_NO_BEARING";

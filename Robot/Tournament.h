@@ -8,15 +8,18 @@ public:
     *this=Tournament();
     testOnly=start==TournamentStart::WallTest;
     if(testOnly || start==TournamentStart::Wall)stage=WALL_STAGE;
-    if(start==TournamentStart::Arena)beginArenaEntry();
+
     floorAt=millis();floorPath=odometry.pose.path;
-    radarAim(0);
+    if(start==TournamentStart::Arena)beginArenaEntry();
+    else radarAim(0);
     sideSequence=sensorReading(1).sequence;
   }
   void beginArenaEntry() {
     testOnly = false;
     stage = ENTRY_TURN;
     entryHeading = odometry.pose.heading + maze::PI_F / 6.f;
+    entryTravel = (odometry.pose.left + odometry.pose.right) * .5f;
+    startEntrySweep();
   }
   bool isWallTest() const{return testOnly;}
   bool atWall(){
@@ -50,16 +53,15 @@ public:
       }
     }
     if(stage==ENTRY && !tape) beginArenaEntry();
+    if(stage==ENTRY_TURN || stage==INSIDE)serviceEntrySweep();
     if(stage==ENTRY_TURN){
-      const float error = maze::wrap(entryHeading-odometry.pose.heading);
+      const float error=maze::wrap(entryHeading-odometry.pose.heading);
       if(error > 3.f*maze::PI_F/180.f){
-        // Slow the final part of the pivot, then hold the requested heading.
-        const float turn = wall::limit(error*200.f,55.f,95.f) * 140.f/coursePace();
-        driveArenaWheels(-turn,turn,true);
+        const float inside=140.f-wall::limit(error*160.f,20.f,80.f);
+        driveArenaWheels(inside,140.f);
         navigationState="TOURNAMENT_ARENA_ENTRY_LEFT";return false;
       }
       stage=INSIDE;
-      entryTravel=(odometry.pose.left+odometry.pose.right)*.5f;
     }
     if(stage==ENTRY || stage==INSIDE){
       const float travel = (odometry.pose.left + odometry.pose.right) * .5f;

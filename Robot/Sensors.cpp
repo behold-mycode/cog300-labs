@@ -150,7 +150,7 @@ void serviceSensor() {
   if (!pingPending && (uint32_t)(now - lastPingMs) >= interval) {
     // Arena navigation only consumes the front sonar. Reserve its next ping
     // rather than spending the slot on the side sonar just before settling.
-    if(mode==ARENA_SEARCH || mode==RADAR_SCAN){
+    if(mode==ARENA_SEARCH || mode==RADAR_SCAN || scanningArenaEntry()){
       if(!radarSettled(now))return;
       nextSensor=FRONT_SENSOR;
     }

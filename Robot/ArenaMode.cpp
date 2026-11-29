@@ -25,7 +25,7 @@ static uint32_t plotTime=0;
 static int plotLock[3]={};
 using Sweep = arena::Search;
 static int16_t benchRanges[Sweep::count], completedRanges[Sweep::count];
-static int selectedFirst,selectedLast,selectedRank,selectedTurn;
+static int selectedFirst,selectedLast,selectedRank,selectedTurn,selectedGroups;
 static bool completedBench;
 static unsigned completedSweep;
 static uint32_t completedPoseEpoch;
@@ -47,8 +47,8 @@ void radarWirelessStatus(char* out,size_t size){
   if(plotLock[1]>0)append("%d,%d,%d",plotLock[0],plotLock[1],plotLock[2]);
   append("],\"sweepMs\":%lu",(unsigned long)(mode==RADAR_SCAN?benchDuration:0));
   if(completedSweep){
-    append(",\"last\":{\"id\":%u,\"bench\":%s,\"rank\":%d,\"edges\":[%d,%d],\"turn\":%d,\"epoch\":%lu,\"heading\":%.4f,\"target\":[%d,%d,%d],\"ranges\":[",
-           completedSweep,completedBench?"true":"false",selectedRank,selectedFirst,selectedLast,
+    append(",\"last\":{\"id\":%u,\"bench\":%s,\"rank\":%d,\"groups\":%d,\"edges\":[%d,%d],\"turn\":%d,\"epoch\":%lu,\"heading\":%.4f,\"target\":[%d,%d,%d],\"ranges\":[",
+           completedSweep,completedBench?"true":"false",selectedRank,selectedGroups,selectedFirst,selectedLast,
            selectedTurn,(unsigned long)completedPoseEpoch,completedHeading,plotLock[0],plotLock[1],plotLock[2]);
     for(int j=0;j<Sweep::count;++j)append("%s%d",j?",":"",completedRanges[j]);
     append("%s","],\"starts\":[");
@@ -71,10 +71,10 @@ void radarPoint(uint16_t sweep,int angle,int mm,int segment){
   Serial.print(F("RADAR,"));Serial.print(plotSweep);Serial.print(',');Serial.print(angle);
   Serial.print(',');Serial.print(mm);Serial.print(',');Serial.println(segment);
 }
-void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench){
+void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench,int groups){
   memcpy(completedRanges,ranges,sizeof(completedRanges));
   completedSweep=plotSweep;completedPoseEpoch=odometryEpoch;completedHeading=odometry.pose.heading;
-  completedBench=bench;selectedRank=rank;selectedTurn=turn;
+  selectedGroups=groups;completedBench=bench;selectedRank=rank;selectedTurn=turn;
   selectedFirst=first;selectedLast=last;
   plotLock[0]=angle;plotLock[1]=mm;plotLock[2]=width;
   if (!Serial) return;
@@ -91,6 +91,28 @@ bool radarStartBench(){
   ++benchSweep;benchAngle=-RADAR_MAX_DEGREES;benchDirection=1;benchSegment=0;benchPrevious=-1;
   benchDuration=0;benchStarted=benchAimAt=millis();radarAim(benchAngle);return true;
 }
+// Moving echoes are preliminary. Keep them out of the stationary width
+// calculation because each was acquired from a different chassis pose.
+static int entryAngle;
+static uint32_t entryAimAt, entrySequence;
+void startEntrySweep(){
+  completedSweep=0;plotCount=0;plotLock[1]=0;
+  entryAngle=-RADAR_MAX_DEGREES;entrySequence=0;
+  entryAimAt=millis();++benchSweep;radarAim(entryAngle);
+}
+void serviceEntrySweep(){
+  if(entryAngle>RADAR_MAX_DEGREES)return;
+  const auto r=radarReading();
+  const bool fresh=r.sequence && r.sequence!=entrySequence &&
+      (int32_t)(r.sampledMs-entryAimAt)>0 && r.status!=RANGE_STALE;
+  if(!fresh && millis()-entryAimAt<950)return;
+  const int mm=fresh && r.status==RANGE_VALID?lroundf(r.cm*10):
+               fresh && r.status==RANGE_NO_RETURN?-1:-2;
+  if(fresh)entrySequence=r.sequence;
+  radarPoint(benchSweep,entryAngle,mm,mm>0?1:0);
+  entryAngle+=6;entryAimAt=millis();
+  if(entryAngle<=RADAR_MAX_DEGREES)radarAim(entryAngle);
+}
 void serviceBench(){
   const SensorReading r=radarReading();
   const bool fresh=(int32_t)(r.sampledMs-benchAimAt)>0 && r.sequence &&
@@ -103,7 +125,7 @@ void serviceBench(){
   if(benchDirection*benchAngle==RADAR_MAX_DEGREES){
     const auto best=Sweep::choose(benchRanges);
     radarComplete(benchRanges,best.first,best.last,best.rank,lroundf(best.angle/Sweep::rad),best.range,
-                  lroundf(best.width),0,true);
+                  lroundf(best.width),0,true,best.groups);
     benchDuration=millis()-benchStarted;benchStarted=millis();
     ++benchSweep;benchDirection=-benchDirection;benchSegment=0;benchPrevious=-1;
   }else benchAngle+=benchDirection*benchStep;
@@ -128,7 +150,6 @@ bool startArenaSearch() {
 void cancelArenaSearch() {search.stop();}
 
 void serviceArenaSearch() {
-  // Alignment, reverse and inward turns have time bounds if ticks disappear.
   const auto speed=search.step(geometry,motionInput(),lineMask(),radarReading());
   if(search.state==arena::Search::IDLE){finish(search.reason);return;}
   navigationState=search.reason;

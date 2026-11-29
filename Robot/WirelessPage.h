@@ -140,7 +140,7 @@ function renderRadar(s){
    const delta=s.pose?.[2]-last.heading;
    const actual=!last.bench && s.poseReady && s.poseEpoch===last.epoch && Number.isFinite(delta)?
      ' · Encoder heading since scan: '+bearing(Math.round(Math.atan2(Math.sin(delta),Math.cos(delta))*180/Math.PI)):'';
-   el('radarMeta').textContent='Last completed sweep '+last.id+' · '+points.filter(p=>p.range>0).length+' returns · '+decision+' · '+action+actual;
+   el('radarMeta').textContent='Last completed sweep '+last.id+' · '+points.filter(p=>p.range>0).length+' returns · '+last.groups+' foreground groups in range · '+decision+' · '+action+actual;
  }
  const rows=points.map(p=>{const tr=document.createElement('tr');for(const v of [p.angle,p.range>0?p.range:p.range===-1?'No return':'Invalid echo']){const td=document.createElement('td');td.textContent=v;tr.append(td)}return tr});el('radarRows').replaceChildren(...rows);
 }
@@ -154,7 +154,7 @@ function displayRun(s,stale=false){
  const range=v=>v>=0?v+' cm':'no echo';
  let readings='Wheel PWM L / R '+s.pwm.join(' / ')+' · measured '+s.speed.map(Math.round).join(' / ')+' mm/s';
  if(s.cm){
-   const scanning=s.mode==='RADAR_SCAN'||s.state==='OBJECT_FRONT_SWEEP';
+   const scanning=s.mode==='RADAR_SCAN'||s.state==='OBJECT_FRONT_SWEEP'||s.state==='TOURNAMENT_ARENA_ENTRY_LEFT'||s.state==='TOURNAMENT_ENTERING_ARENA';
    readings+=' · left sonar '+(s.mode==='ARENA_SEARCH'||scanning?'paused':range(s.cm[0]));
    if(scanning){
      const point=s.radar?.points?.at(-1);

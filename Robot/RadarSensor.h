@@ -25,3 +25,7 @@ bool radarReady();  // PWM initialized successfully; samples still require settl
 void radarAim(int degrees); // Positive left in the chassis frame.
 int radarBearing();
 SensorReading radarReading(); // sequence zero while waiting for a new aim's first observation.
+
+bool scanningArenaEntry();
+void startEntrySweep();
+void serviceEntrySweep();

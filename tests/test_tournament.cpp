@@ -63,7 +63,7 @@ static void checkWall(bool left,bool fromWall=false){
   serviceAt(path+=4,7,70,12);
   assert(tournament.stage==Tournament::ENTRY);
   serviceAt(path+=14,7,70,12);serviceAt(path+=10,0,70,12);
-  assert(tournament.stage==Tournament::ENTRY_TURN && wantedLeft<0 && wantedRight>0);
+  assert(tournament.stage==Tournament::ENTRY_TURN && wantedLeft>0 && wantedRight>wantedLeft);
   odometry.pose.heading+=maze::PI_F/6;
   serviceAt(path,0,70,12);
   assert(tournament.stage==Tournament::INSIDE);
@@ -142,9 +142,12 @@ int main(){
   char arenaOnly[]="TOURNAMENT ARENA";
   assert(processWirelessCommand(arenaOnly,wirelessControlToken()));
   const float start=(odometry.pose.left+odometry.pose.right)*.5f;
-  serviceAt(start,0,17,90);assert(mode==TOURNAMENT && wantedLeft<0 && wantedRight>0);
+  assert(radarBearing()==-90);
+  serviceAt(start,0,17,90);assert(mode==TOURNAMENT && wantedLeft>0 && wantedRight>wantedLeft);
   odometry.pose.heading+=maze::PI_F/6;
-  serviceAt(start,0,17,90);assert(wantedLeft>0 && wantedRight>0);
+  for(int j=1;j<=10;++j)serviceAt(start+j*10,0,70,90);
+  assert(radarBearing()>-90 && wantedLeft>0 && wantedRight>0);
+  serviceAt(start+110,0,17,90);assert(wantedLeft>0 && wantedRight>0);
   serviceAt(start+799,1,17,90);assert(mode==TOURNAMENT);
   serviceAt(start+800,0,100,90);assert(mode==ARENA_SEARCH);
   // An edge interrupts even the first sweep and starts boundary recovery.
@@ -175,6 +178,18 @@ int main(){
   assert(search.state==arena::Search::DRIVE && !plotLock[1]);
   serviceAt(5,0,150,90);assert(wantedLeft>0 && wantedRight>0);
   assert(completedSweep && selectedRank==0);
+  for(int side:{-1,1}){
+    assert(startArenaSearch());
+    bool sawFarLeft=false;
+    for(int j=0;j<240 && search.state==arena::Search::SCAN;++j){
+      const int a=radarBearing();
+      sawFarLeft|=a==90;
+      serviceAt(5,0,abs(a-side*48)<=15?85:abs(a+side*50)<=6?70:abs(a)<=6?65:230,90);
+    }
+    assert(sawFarLeft && selectedGroups==3 && search.state==arena::Search::ALIGN && plotLock[0]==side*48);
+    serviceAt(5,0,70,90);
+    assert(wantedLeft>0 && wantedRight>0 && side*(wantedRight-wantedLeft)>0);
+  }
   assert(radarStartBench());
   for(int j=0;j<250 && !completedSweep;++j){
     const int cm=abs(radarBearing())<=12?80:220;

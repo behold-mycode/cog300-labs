@@ -3,6 +3,9 @@
 #include "LineWheelControl.h"
 #include "Tournament.h"
 static Tournament tournament;
+bool scanningArenaEntry(){
+  return mode==TOURNAMENT && (tournament.stage==Tournament::ENTRY_TURN || tournament.stage==Tournament::INSIDE);
+}
 static bool batteryLinePending=false;
 static uint32_t batteryLineArmedAt=0;
 static line::Follower lineFollower;
