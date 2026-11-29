@@ -56,6 +56,22 @@ int main(){
   auto token=wirelessControlToken();
   for(char* cmd:{wall,arena,line})assert(processWirelessCommand(cmd,token));
   assert(savedLinePace()==200 && savedLinePace(1)==480 && savedLinePace(2)==601);
+  assert(savedWallDistanceCm()==10);
+  assert(startTournament(true));
+  char distance[]="WALLDIST 15";
+  assert(processWirelessCommand(distance,token));
+  assert(mode==TOURNAMENT && wallDistanceCm==15 && savedWallDistanceCm()==15);
+  nowMs+=500;
+  wallFrame(0,15,80);
+  assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL"));
+  char status[512];lineWirelessStatus(status,sizeof(status));
+  assert(strstr(status,"\"wallDistanceCm\":15"));
+  char resetDistance[]="WALLDIST 10";
+  assert(processWirelessCommand(resetDistance,token));
+  wallFrame(0,15,80);
+  assert(!strcmp(navigationState,"TOURNAMENT_STEER_LEFT"));
+  assert(savedWallDistanceCm()==10);
+  stopRobot();
   assert(startTournament(true));
   nowMs+=1000; // Allow the front sonar to settle after the earlier arena setup.
   for(int n=0;n<10;++n){odometry.pose.left+=8;odometry.pose.right+=4;wallFrame(0,7,14);}

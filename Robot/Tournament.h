@@ -59,7 +59,7 @@ public:
     }
     const auto front = frontWallReading();
     const auto left = leftWallReading();
-    constexpr float targetCm = 10.f;
+    const float targetCm = wallDistanceCm;
     constexpr float openingCm = 24.f;
     if (left.status != RANGE_VALID) {
       openingSamples = 0;

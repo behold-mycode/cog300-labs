@@ -14,6 +14,7 @@ void setup() {
   #endif
   int pace=savedLinePace();
   if(pace==601)configureFullLinePower(false);else if(pace)configureCoursePace(pace,false);
+  wallDistanceCm=savedWallDistanceCm();
   wallSpeed=savedLinePace(1);
   arenaSpeed=savedLinePace(2);
   if(!wallSpeed)wallSpeed=pace?pace:coursePace();

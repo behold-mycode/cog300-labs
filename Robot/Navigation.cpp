@@ -360,8 +360,8 @@ void reportLineTuning(){
 
 void lineWirelessStatus(char* out,size_t size){
  const auto& c=lineFollower.config;auto i=lineInput();
- snprintf(out,size,"\"wallSpeed\":%d,\"arenaSpeed\":%d,\"stallWheels\":%u,\"fullLinePower\":%d,\"phase\":%d,\"speed\":[%.1f,%.1f],\"tune\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%d,%d,%d]",
-  wallSpeed,arenaSpeed,stalledWheels,fullLinePower?1:0,(int)lineFollower.state,i.leftSpeed,i.rightSpeed,c.cruiseSpeed,c.turnSpeed,c.correctionSpeed,c.captureSpeed,
+ snprintf(out,size,"\"wallDistanceCm\":%d,\"wallSpeed\":%d,\"arenaSpeed\":%d,\"stallWheels\":%u,\"fullLinePower\":%d,\"phase\":%d,\"speed\":[%.1f,%.1f],\"tune\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%d,%d,%d]",
+  wallDistanceCm,wallSpeed,arenaSpeed,stalledWheels,fullLinePower?1:0,(int)lineFollower.state,i.leftSpeed,i.rightSpeed,c.cruiseSpeed,c.turnSpeed,c.correctionSpeed,c.captureSpeed,
   lineWheels.referenceSpeed,lineWheels.feedForwardOffset,lineWheels.kp,lineWheels.ki,lineWheels.startPower,lineWheels.cruise,lineWheels.minimum);
 }
 
