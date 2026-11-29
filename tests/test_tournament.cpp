@@ -1,0 +1,154 @@
+#define ROBOT_EIGHT_CELL_PROFILE 1
+#include "firmware_fixture.h"
+#include <cstring>
+
+static bool backing=false;
+static void serviceAt(float path,int tapeMask,int headCm,int sideCm){
+  nowMs+=160;char heartbeat[]="HEARTBEAT";assert(processWirelessCommand(heartbeat,wirelessControlToken()));
+  if(!backing){
+    odometry.pose.left=path-odometry.pose.heading*65;
+    odometry.pose.right=path+odometry.pose.heading*65;
+  }
+  odometry.pose.path=odometry.pose.x=path;tape(tapeMask^7);
+  acceptReading(0,headCm,headCm*58);acceptReading(1,sideCm,sideCm*58);
+  serviceNavigation();serviceMotor();
+}
+static void checkWall(bool left){
+  stopRobot();applyCourseProfile(left);tape(5);
+  char start[32];strcpy(start,left?"TOURNAMENT LEFT":"TOURNAMENT");
+  assert(processWirelessCommand(start,wirelessControlToken()));
+  assert(mode==TOURNAMENT && lineFollower.config.cruiseSpeed==(left?170:142) &&
+         lineFollower.config.correctionSpeed==(left?114:95) &&
+         lineFollower.config.captureSpeed==(left?95:79));
+  serviceAt(0,2,80,20);
+  for(int n=0;n<12;++n)serviceNavigation();
+  assert(tournament.stage==Tournament::LINE_STAGE);
+  if(left){
+    serviceAt(10,2,80,-1);
+    nowMs+=200; // Let the forward head finish centering after the arena run.
+    serviceAt(20,2,22,20);
+  }else serviceAt(20,2,80,20);
+  assert(tournament.stage==Tournament::WALL_STAGE);
+  float path=20;
+  for(int n=0;n<10;++n)serviceAt(path+=4,2,radarBearing()==90?19:60,12);
+  assert(tournament.stage==Tournament::WALL_STAGE);
+  serviceAt(path+=75,0,60,12);serviceAt(path+=4,7,60,12);
+  assert(tournament.stage==Tournament::WALL_STAGE && radarBearing()==0);
+  bool arc=false;
+  for(int n=0;n<280 && odometry.pose.heading<5.6f;++n){
+    serviceAt(path+=5,0,80,65);
+    if(!strcmp(navigationState,"TOURNAMENT_STEER_LEFT")){
+      arc=true;odometry.pose.heading+=.11f;
+    }
+  }
+  assert(arc && odometry.pose.heading>5.24f);
+  for(int n=0;n<12;++n)serviceAt(path+=4,0,radarBearing()==90?19:60,12);
+  if(left){
+    serviceAt(path+=2,0,13,12);
+    assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT"));
+    serviceAt(path+=2,0,17,12);
+    assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT"));
+    serviceAt(path+=2,0,60,12);
+    serviceAt(path+=2,0,13,12);
+    assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT"));
+  }
+  serviceAt(path+=3,1,70,12);
+  assert(tournament.stage==Tournament::WALL_STAGE && radarBearing()==0);
+  serviceAt(path+=4,2,70,12);
+  assert(tournament.stage==Tournament::WALL_STAGE && radarBearing()==0);
+  serviceAt(path+=4,7,70,12);
+  assert(tournament.stage==Tournament::ENTRY);
+  serviceAt(path+=14,7,70,12);serviceAt(path+=10,0,70,12);
+  assert(tournament.stage==Tournament::INSIDE);
+  serviceAt(path+=125,0,40,12);assert(mode==TOURNAMENT);
+  if(left){
+    serviceAt(path+=374,0,30,12);
+    assert(tournament.stage==Tournament::INSIDE && mode==TOURNAMENT);
+  }
+  serviceAt(path+=left?1:5,0,left?30:18,12);
+  assert(mode==ARENA_SEARCH && search.state==arena::Search::SCAN);
+}
+static void scanScene(float path,bool wide){
+  for(int j=0;j<240 && search.state==arena::Search::SCAN;++j){
+    int a=radarBearing();
+    // Distractors flank the centre. The central face is approximately
+    // 350 mm across when wide, 125 mm otherwise.
+    int range=abs(a)<=(wide?12:4)?80:abs(abs(a)-38)<=5?65:180;
+    serviceAt(path,0,range,90);
+  }
+}
+int main(){
+  setup();serviceOdometry();char claim[]="CLAIM";
+  assert(processWirelessCommand(claim,0));
+  for(bool left:{false,true}){
+    char wallOnly[16];strcpy(wallOnly,left?"WALLTEST LEFT":"WALLTEST");
+    assert(processWirelessCommand(wallOnly,wirelessControlToken()));
+    assert(tournament.stage==Tournament::WALL_STAGE);
+    serviceAt(100,0,70,12);serviceAt(200,0,70,12);serviceAt(210,1,70,12);
+    assert(mode==TOURNAMENT && tournament.stage==Tournament::WALL_STAGE);
+    stopRobot();
+    odometry.pose.path=0;
+  }
+  assert(startTournament(true));
+  auto sideEcho=[](int cm,unsigned width){
+    nowMs+=160;
+    char heartbeat[]="HEARTBEAT";
+    assert(processWirelessCommand(heartbeat,wirelessControlToken()));
+    odometry.pose.left+=5;odometry.pose.right+=5;
+    acceptReading(0,70,4060);
+    acceptReading(1,cm,width);
+    serviceNavigation();serviceMotor();
+  };
+  sideEcho(3,174);
+  assert(motorLeft>0 && motorRight==0);
+  for(int i=0;i<5;++i){
+    sideEcho(-1,0);
+    if(i<4)assert(motorLeft==0 && motorRight==0);
+    else assert(!strcmp(navigationState,"WALL_RECOVERY_SPIN_RIGHT"));
+  }
+  sideEcho(45,2610);
+  sideEcho(45,2610);
+  sideEcho(45,2610); // Allow the reversing right bridge to resume forward drive.
+  assert(motorRight>motorLeft);
+  sideEcho(-1,0);
+  assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL"));
+  sideEcho(-1,80); // Completed echo below the measurable range.
+  assert(!strcmp(navigationState,"TOURNAMENT_STEER_RIGHT"));
+  stopRobot();
+  checkWall(false);odometry.pose.heading=0;checkWall(true);
+  char arenaOnly[]="TOURNAMENT ARENA";
+  assert(processWirelessCommand(arenaOnly,wirelessControlToken()));
+  // A stationary scan must survive IR hits without restarting or driving.
+  for(int n=0;n<12;++n){serviceAt(1000,1,100,90);assert(search.state==arena::Search::SCAN && !motorDemandActive());}
+  scanScene(1000,false);
+  assert((search.state==arena::Search::DRIVE || search.state==arena::Search::ALIGN) && plotLock[1]>0);
+  assert(startArenaSearch());
+  for(int j=0;j<240 && search.state==arena::Search::SCAN;++j)serviceAt(1000,0,100,90);
+  assert(search.state==arena::Search::DRIVE && !plotLock[1]);
+  serviceAt(1300,4,60,90);assert(search.state==arena::Search::EDGE_BRAKE);
+  serviceAt(1300,4,60,90);serviceAt(1300,4,60,90);
+  backing=true;odometry.pose.left-=120;odometry.pose.right-=120;
+  serviceAt(1420,0,60,90);assert(search.state==arena::Search::TURN_INWARD);
+  odometry.pose.heading-=2.7f;serviceAt(1420,0,60,90);
+  assert(mode==RADAR_SCAN && !motorDemandActive());
+  // One wide foreground observation is enough to begin a direct approach.
+  backing=false;odometry.pose.heading=0;serviceAt(0,0,80,90);
+  assert(startArenaSearch());scanScene(0,true);
+  assert(search.state==arena::Search::DRIVE);
+  for(int path=5;path<=840 && search.state!=arena::Search::FINISH_BACKUP;path+=5)
+    {
+      serviceAt(path,0,std::max(2,(800-path)/10),90);
+      if(search.state==arena::Search::NEAR_CHECK){
+        assert(!motorDemandActive());
+        serviceNavigation();
+        assert(search.state==arena::Search::NEAR_CHECK && !motorDemandActive());
+      }
+    }
+  assert(mode==ARENA_SEARCH && search.state==arena::Search::FINISH_BACKUP);
+  backing=true;
+  serviceAt(800,0,8,90);assert(wantedLeft<0 && wantedRight<0);
+  odometry.pose.left-=81;odometry.pose.right-=81;
+  serviceAt(800,0,20,90);serviceAt(800,0,20,90);assert(search.state==arena::Search::FINISH_SPIN && wantedLeft<0 && wantedRight>0);
+  serviceAt(800,4,20,90);assert(mode==ARENA_SEARCH && !motorDemandActive());
+  stopRobot();assert(mode==MANUAL && !motorDemandActive());
+}

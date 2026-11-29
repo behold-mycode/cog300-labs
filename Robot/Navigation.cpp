@@ -12,6 +12,33 @@ static line::Input lineInput(){
   i.appliedLeft=motorLeft;i.appliedRight=motorRight;lineWheels.observe(i);return i;
 }
 
+// At the power ceiling the slower wheel has no upward PWM headroom.
+static bool balancingStraight=false;
+static float straightStartDifference=0, straightTrim=0;
+static uint32_t balanceAt=0;
+static void balanceStraightPower(wall::Powers &pwm, const line::Input &input, bool straight){
+  if(!straight || !encodersEnabled() || !odometry.configured || !odometry.sampled){
+    balancingStraight=false;
+    return;
+  }
+  const float difference=input.pose.left-input.pose.right;
+  if(!balancingStraight){
+    straightStartDifference=difference;
+    straightTrim=0;
+    balanceAt=input.now;
+  }
+  balancingStraight=true;
+  const float lead=difference-straightStartDifference;
+  // Wheel travel corrects accumulated drift. Speed difference damps overshoot.
+  const float limit=settings.power*.5f;
+  const float dt=fminf((uint32_t)(input.now-balanceAt)*.001f,.05f);
+  balanceAt=input.now;
+  straightTrim=wall::limit(straightTrim+2.f*lead*dt,-limit,limit);
+  const float trim=wall::limit(straightTrim+2.f*lead+.20f*(input.leftSpeed-input.rightSpeed),-limit,limit);
+  if(trim>0)pwm.left=int(fmaxf(0,pwm.left-lroundf(trim)));
+  else pwm.right=int(fmaxf(0,pwm.right+lroundf(trim)));
+}
+
 static bool fullLinePower=false;
 static unsigned stalledWheels=0;
 Mode mode=MANUAL;
@@ -34,20 +61,39 @@ const char* modeName() {
   }
 }
 void cancelNavigation() {
+  balancingStraight=false;
   if(mode==TOURNAMENT)radarAim(0);
   if(mode==ARENA_SEARCH||mode==RADAR_SCAN)cancelArenaSearch();
   batteryLinePending=false;lineFollower.stop();lineWheels.reset();cancelAutomaticSetup();raceNavigator.stop();objectSearch.stop();standaloneActive=false;explorer.pause();pauseWall();mode=MANUAL;progress.reset();wallMotion.cancel();wallTurning=false;
   navigationState="STOPPED";
 }
-void stopRobot() { cancelNavigation();stopMotor(); }
+const char* runName(){
+  if(mode==TOURNAMENT){
+    if(tournament.isWallTest())return "WALL_TEST";
+    if(tournament.stage==Tournament::LINE_STAGE)return "TOURNAMENT_LINE";
+    if(tournament.stage==Tournament::WALL_STAGE)return "TOURNAMENT_WALL";
+    return "TOURNAMENT_ARENA_ENTRY";
+  }
+  return modeName();
+}
+char lastRunExit[140]="Board startup";
+void stopRobot(const char* cause) {
+  if(mode!=MANUAL){
+    snprintf(lastRunExit,sizeof(lastRunExit),"%s from %s / %s at %lus",
+             cause,runName(),navigationState,(unsigned long)(millis()/1000));
+  }
+  cancelNavigation();stopMotor();
+}
+bool wallFollowingActive(){return mode==TOURNAMENT && tournament.stage==Tournament::WALL_STAGE;}
 bool startTournament(bool wallOnly) {
   if(lineTapeLevel<0)lineTapeLevel=0; // Installed IR modules read LOW on tape.
   stalledWheels=0;
   const bool previous=lineFollower.config.allowOffTapeStart;
   lineFollower.config.allowOffTapeStart=true;
-  startNavigation(LINE);
+  stopRobot();
+  wallNavigator.invalidate();
+  if(!wallOnly)lineFollower.begin(lineInput());
   lineFollower.config.allowOffTapeStart=previous;
-  if(mode!=LINE)return false;
   radarEnable();
   if(!radarReady()){stopRobot();navigationState="TOURNAMENT_SERVO_REQUIRED";return false;}
   tournament.begin(wallOnly);mode=TOURNAMENT;
@@ -135,7 +181,7 @@ static void followWall() {
 void serviceNavigation() {
   if(mode==MANUAL) return;
   if(automaticSetupActive()){serviceAutomaticSetup();return;}
-  if((mode==TOURNAMENT||mode==MAZE||mode==WALL_MAZE||mode==RACE||mode==LINE||mode==OBJECT||mode==STOP_AT_END||mode==STOP_ON_TAPE) && !feedbackReady()) { hold("ENCODERS_REQUIRED");return; }
+  if((mode==MAZE||mode==WALL_MAZE||mode==RACE||mode==LINE||mode==OBJECT||mode==STOP_AT_END||mode==STOP_ON_TAPE) && !feedbackReady()) { hold("ENCODERS_REQUIRED");return; }
   if(feedbackReady() && !progress.check(odometry.pose,
       {(int8_t)(motorLeft>0?1:motorLeft<0?-1:0),(int8_t)(motorRight>0?1:motorRight<0?-1:0)},
       millis(),navigationConfig.stallMs)) {
@@ -147,6 +193,7 @@ void serviceNavigation() {
       stopRobot();navigationState="ENCODER_STALL";return;
     }
   }
+  else stalledWheels=0;
   if(mode==RADAR_SCAN){serviceBench();return;}
   if(mode==ARENA_SEARCH){serviceArenaSearch();return;}
   if(mode==OBJECT){
@@ -163,10 +210,10 @@ void serviceNavigation() {
   }
   if(mode==TOURNAMENT){
     if(tournament.stage!=Tournament::LINE_STAGE){
-      if(tournament.wallStep())startArenaSearch();
+      if(tournament.wallStep(progress.leftQuietMs(millis())))startArenaSearch();
       return;
     }
-    if(tournament.atWall()){navigationState="TOURNAMENT_WALL_ENTRY";return;}
+    if(tournament.atWall()){balancingStraight=false;navigationState="TOURNAMENT_WALL_ENTRY";return;}
   }
   if(mode==LINE||mode==TOURNAMENT||mode==STOP_AT_END){
     if(mode==STOP_AT_END&&!lineMask()){stopRobot();navigationState="TAPE_ENDED";return;}
@@ -186,6 +233,8 @@ void serviceNavigation() {
       if(power.left>0 && progress.leftQuietMs(millis())>=250)power.left=settings.power;
       if(power.right>0 && progress.rightQuietMs(millis())>=250)power.right=settings.power;
     }
+    balanceStraightPower(power,input,targets.left>0 && targets.left==targets.right &&
+                         (fullLinePower || (power.left==settings.power && power.right==settings.power)));
     navigationState=lineFollower.reason;requestMotor(power.left,power.right);
     if(lineFollower.state==line::Follower::STOPPED){const char*why=lineFollower.reason;stopRobot();navigationState=why;}
     return;
@@ -289,7 +338,12 @@ bool configureLineMotor(float reference,float offset,float kp,float ki,int start
   stopRobot();lineWheels.referenceSpeed=reference;lineWheels.feedForwardOffset=offset;
   lineWheels.kp=kp;lineWheels.ki=ki;lineWheels.startPower=start;return true;
 }
+void reportStageSpeeds(){
+ Serial.print(F("PACES,"));Serial.print(fullLinePower?601:int(lroundf(lineFollower.config.cruiseSpeed)));
+ Serial.print(',');Serial.print(wallSpeed);Serial.print(',');Serial.println(arenaSpeed);
+}
 void reportLineTuning(){
+ reportStageSpeeds();
   auto& c=lineFollower.config;
   Serial.print(F("LINETUNE,"));Serial.print(c.cruiseSpeed);Serial.print(',');Serial.print(c.turnSpeed);
   Serial.print(',');Serial.print(c.correctionSpeed);Serial.print(',');Serial.print(c.captureSpeed);
@@ -300,26 +354,67 @@ void reportLineTuning(){
 
 void lineWirelessStatus(char* out,size_t size){
  const auto& c=lineFollower.config;auto i=lineInput();
- snprintf(out,size,"\"stallWheels\":%u,\"fullLinePower\":%d,\"phase\":%d,\"speed\":[%.1f,%.1f],\"tune\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%d,%d,%d]",
-  stalledWheels,fullLinePower?1:0,(int)lineFollower.state,i.leftSpeed,i.rightSpeed,c.cruiseSpeed,c.turnSpeed,c.correctionSpeed,c.captureSpeed,
+ snprintf(out,size,"\"wallSpeed\":%d,\"arenaSpeed\":%d,\"stallWheels\":%u,\"fullLinePower\":%d,\"phase\":%d,\"speed\":[%.1f,%.1f],\"tune\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%d,%d,%d]",
+  wallSpeed,arenaSpeed,stalledWheels,fullLinePower?1:0,(int)lineFollower.state,i.leftSpeed,i.rightSpeed,c.cruiseSpeed,c.turnSpeed,c.correctionSpeed,c.captureSpeed,
   lineWheels.referenceSpeed,lineWheels.feedForwardOffset,lineWheels.kp,lineWheels.ki,lineWheels.startPower,lineWheels.cruise,lineWheels.minimum);
 }
 
 // Course manoeuvres specify wheel ratios against a 140 mm/s reference.
 // Preserve the inside/outside ratio even at MAX and during breakaway.
-float coursePace(){return fullLinePower?600.f:lineFollower.config.cruiseSpeed;}
+int wallSpeed=142,arenaSpeed=142;
+static constexpr float wallRollingSpeed = 79.f; // Course-proven inside-wheel target, mm/s.
+static constexpr int wallRollingPwm = 61; // Initial floor from the course launch PWM.
+float coursePace(){
+  if(mode==ARENA_SEARCH)return fminf(600,arenaSpeed);
+  if(mode==TOURNAMENT && tournament.stage!=Tournament::LINE_STAGE)return wall::limit(wallSpeed,WALL_MIN_PACE,600);
+  return fullLinePower?600.f:lineFollower.config.cruiseSpeed;
+}
+static int wallBreakawayPwm(int pwm, uint32_t quietMs) {
+  // At the 79 mm/s rolling floor, one encoder edge takes about 65 ms.
+  // Give normal PI two edge intervals, then ramp to the power ceiling.
+  const float boost = wall::limit((float(quietMs) - 150.f) / 200.f, 0.f, 1.f);
+  return pwm + lroundf((settings.power - pwm) * boost);
+}
 void driveArenaWheels(float left,float right,bool speedLimited){
   const auto input=lineInput();
   const float peak=fmaxf(fabsf(left),fabsf(right));
   if(!peak){lineWheels.step({},input,settings.power);requestMotor(0,0);return;}
   const float denominator=fmaxf(140.f,peak);
   const float scale=coursePace()/denominator;
-  auto pwm=lineWheels.step({left*scale,right*scale},input,settings.power);
+  const bool tracking = wallFollowingActive();
+  float leftTarget = left * scale, rightTarget = right * scale;
+  if (tracking) {
+    if (leftTarget > 0) leftTarget = fmaxf(leftTarget, wallRollingSpeed);
+    if (rightTarget > 0) rightTarget = fmaxf(rightTarget, wallRollingSpeed);
+  }
+  auto pwm=lineWheels.step({leftTarget,rightTarget},input,settings.power, tracking ? wallRollingPwm : 0);
   const auto now=millis();
-  if((fullLinePower && !speedLimited) ||
-     (left && progress.leftQuietMs(now)>=200) || (right && progress.rightQuietMs(now)>=200)){
+  const bool full=mode==ARENA_SEARCH?arenaSpeed==601:wallSpeed==601;
+  const bool feedbackTurn=wallFollowingActive() && left!=right;
+  const bool stalled=!tracking && ((left && progress.leftQuietMs(now)>=200) || (right && progress.rightQuietMs(now)>=200));
+  if(stalled && left*right<=0){
+    // Static friction on an in-place pivot needs torque independent of the yaw cap.
+    pwm.left=((left>0)-(left<0))*settings.power;
+    pwm.right=((right>0)-(right<0))*settings.power;
+  }else if((full && !speedLimited && !feedbackTurn) || stalled){
     pwm.left=lroundf(settings.power*left/denominator);
     pwm.right=lroundf(settings.power*right/denominator);
+  }
+  if(wallFollowingActive())
+    balanceStraightPower(pwm,input,left>0 && left==right &&
+                         ((full && !speedLimited) || (pwm.left==settings.power && pwm.right==settings.power)));
+  if (tracking) {
+    const int floor = settings.power < wallRollingPwm ? settings.power : wallRollingPwm;
+    if (leftTarget > 0 && pwm.left < floor) pwm.left = floor;
+    if (rightTarget > 0 && pwm.right < floor) pwm.right = floor;
+    if (feedbackReady()) {
+      // On a bend only the outside wheel gets extra breakaway torque.
+      // A new encoder edge clears its quiet timer in serviceNavigation.
+      if (leftTarget > 0 && leftTarget >= rightTarget)
+        pwm.left = wallBreakawayPwm(pwm.left, progress.leftQuietMs(now));
+      if (rightTarget > 0 && rightTarget >= leftTarget)
+        pwm.right = wallBreakawayPwm(pwm.right, progress.rightQuietMs(now));
+    }
   }
   requestMotor(pwm.left,pwm.right);
 }

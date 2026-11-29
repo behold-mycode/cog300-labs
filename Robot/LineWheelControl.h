@@ -48,7 +48,7 @@ public:
     i.leftSpeed = dt > 0 ? (i.pose.left - samples[oldest].left) / dt : 0;
     i.rightSpeed = dt > 0 ? (i.pose.right - samples[oldest].right) / dt : 0;
   }
-  wall::Powers step(Command want, Input i, int maximum) {
+  wall::Powers step(Command want, Input i, int maximum, int runningFloor = 0) {
     observe(i);
     if (!want.left && !want.right) {
       integral[0] = integral[1] = lastTarget[0] = lastTarget[1] = 0;
@@ -68,15 +68,16 @@ public:
     lastStep = i.now;
     stepping = true;
     saturated = false;
+    const int low = runningFloor > minimum ? runningFloor : minimum;
     output = {
-        wheel(0, want.left, i.leftSpeed, i.appliedLeft, dt, i.now, maximum),
-        wheel(1, want.right, i.rightSpeed, i.appliedRight, dt, i.now, maximum)};
+        wheel(0, want.left, i.leftSpeed, i.appliedLeft, dt, i.now, maximum, low),
+        wheel(1, want.right, i.rightSpeed, i.appliedRight, dt, i.now, maximum, low)};
     return output;
   }
 
 private:
   int wheel(int n, float want, float measured, int applied, float dt,
-            uint32_t now, int maximum) {
+            uint32_t now, int maximum, int floor) {
     if (!want) {
       integral[n] = lastTarget[n] = 0;
       return 0;
@@ -97,13 +98,13 @@ private:
     const int previousRequest = n == 0 ? output.left : output.right;
     const bool executing = applied * sign > 0 ||
                            (previousRequest == 0 && applied == 0 && error > 0);
+    const int low = floor < maximum ? floor : maximum;
     if (executing && (raw < maximum || error < 0) &&
-        (raw > minimum || error > 0))
+        (raw > low || error > 0))
       integral[n] = wall::limit(integral[n] + ki * error * dt, -100, 100);
     raw = ff + kp * error + integral[n];
     if ((uint32_t)(now - started[n]) < 120 && measured * sign < 30)
       raw = fmaxf(raw, startPower);
-    const int low = minimum < maximum ? minimum : maximum;
     saturated |= raw < low || raw > maximum;
     return sign * (int)wall::limit(raw, low, maximum);
   }

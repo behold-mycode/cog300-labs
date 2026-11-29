@@ -30,7 +30,7 @@ bool startStandalone(){
 void serviceButton(){
  if(!ROBOT_ENABLE_STANDALONE)return;
  auto e=runButton.update(digitalRead(1)==LOW,millis(),mode!=MANUAL||motorLeft||motorRight);
- if(e==race::Button::STOP){stopRobot();releaseWirelessControl();controlSession=false;controlExpired=true;}
+ if(e==race::Button::STOP){stopRobot("Onboard STOP button");releaseWirelessControl();controlSession=false;controlExpired=true;}
  else if(e==race::Button::START)startStandalone();
 }
 void serviceRace(){

@@ -12,7 +12,7 @@ uint32_t wirelessControlToken(){return wifiToken;}
 void releaseWirelessControl(){wifiToken=0;}
 bool processWirelessCommand(char* line,uint32_t token){
   serviceControlTimeout();
-  if(!strcmp(line,"STOP")){stopRobot();releaseWirelessControl();controlSession=false;controlExpired=true;return true;}
+  if(!strcmp(line,"STOP")){stopRobot("Wi-Fi STOP");releaseWirelessControl();controlSession=false;controlExpired=true;return true;}
   if(!strcmp(line,"CLAIM")){
     if(controlSession||wifiToken||(!independentRun() && (mode!=MANUAL||motorDemandActive())))return false;
     if(!independentRun())stopRobot(); // Explicit claim cancels a pending battery auto-start.
@@ -23,8 +23,8 @@ bool processWirelessCommand(char* line,uint32_t token){
   if(!wifiToken||token!=wifiToken)return false;
   if(!strcmp(line,"HEARTBEAT")){wifiLastControl=millis();return true;}
   if(!strcmp(line,"RELEASE")){if(!independentRun())stopRobot();releaseWirelessControl();return true;}
-  bool allowed=!strcmp(line,"WALLTEST")||!strcmp(line,"WALLTEST LEFT")||!strcmp(line,"TOURNAMENT")||!strcmp(line,"TOURNAMENT ARENA")||!strcmp(line,"TOURNAMENT LEFT")||!strcmp(line,"ARENA")||!strcmp(line,"RADAR SCAN")||!strncmp(line,"ARENA ",6)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
-    !strncmp(line,"LINESPEED ",10)||!strncmp(line,"LINEMOTOR ",10);
+  bool allowed=!strcmp(line,"STRAIGHTTEST")||!strcmp(line,"WALLTEST")||!strcmp(line,"WALLTEST LEFT")||!strcmp(line,"TOURNAMENT")||!strcmp(line,"TOURNAMENT ARENA")||!strcmp(line,"TOURNAMENT LEFT")||!strcmp(line,"ARENA")||!strcmp(line,"RADAR SCAN")||!strncmp(line,"ARENA ",6)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
+    !strncmp(line,"WALLSPEED ",10)||!strncmp(line,"ARENASPEED ",11)||!strncmp(line,"LINESPEED ",10)||!strncmp(line,"LINEMOTOR ",10);
   if(!allowed)return false;
   bool starting=!strcmp(line,"MODE LINE");
   wifiLastControl=millis();wirelessDispatch=true;processCommand(line);wirelessDispatch=false;
@@ -46,11 +46,11 @@ void serviceControlTimeout() {
     // Keep the arena's terminal reason visible if motion already ended.
     const char* reason=mode==MANUAL && !strncmp(navigationState,"OBJECT_",7)
                        ?navigationState:"WIFI_TIMEOUT";
-    if(!independentRun()){stopRobot();navigationState=reason;}
+    if(!independentRun()){stopRobot("Wi-Fi control timeout");navigationState=reason;}
     releaseWirelessControl();
   }
   if (controlSession && (uint32_t)(millis() - lastControl) >= CONTROL_TIMEOUT_MS) {
-    if(!independentRun())stopRobot(); controlSession = false; controlExpired = true;
+    if(!independentRun())stopRobot("USB heartbeat timeout"); controlSession = false; controlExpired = true;
     Serial.println(F("CONTROL_TIMEOUT"));
   }
 }
@@ -102,6 +102,10 @@ void processCommand(char* line) {
     lastCommandOk=radarStartBench();
     Serial.println(lastCommandOk?F("OK RADAR SCAN"):F("ERROR RADAR SCAN"));return;
   }
+  if(!strcmp(cmd,"STRAIGHTTEST") && count==1){
+    if(!wirelessDispatch && !controlSession){invalid();return;}
+    startStraightTest();Serial.println(F("OK STRAIGHTTEST"));return;
+  }
   if(!strcmp(cmd,"WALLTEST") && (count==1 || (count==2 && !strcmp(args[1],"LEFT")))){
     if(!wirelessDispatch && !controlSession){invalid();return;}
     lastCommandOk=startTournament(true);
@@ -134,10 +138,19 @@ void processCommand(char* line) {
     if(!number(args[1],1,255,cruise)||!number(args[2],0,255,minimum)||minimum>cruise){invalid();return;}
     if(!configureLineDrive(cruise,minimum)){invalid();return;}Serial.println(F("OK LINECFG"));reportLineControl();reportLineTuning();return;
   }
+  if ((!strcmp(cmd,"WALLSPEED") || !strcmp(cmd,"ARENASPEED")) && count==2){
+    int pace=601;
+    if(strcmp(args[1],"MAX") && !number(args[1],30,600,pace)){invalid();return;}
+    const bool wall=!strcmp(cmd,"WALLSPEED");
+    if(wall && pace<WALL_MIN_PACE)pace=WALL_MIN_PACE;
+    (wall?wallSpeed:arenaSpeed)=pace;
+    saveModePace(wall?1:2,pace);
+    Serial.print(F("OK "));Serial.println(cmd);reportStageSpeeds();return;
+  }
   if (!strcmp(cmd,"LINESPEED") && count==2) {
     const bool live=independentRun();
     if(!strcmp(args[1],"MAX")){
-      configureFullLinePower(live);saveLinePace(601);Serial.println(F("OK LINESPEED MAX"));return;
+      configureFullLinePower(live);saveLinePace(601);Serial.println(F("OK LINESPEED MAX"));reportStageSpeeds();return;
     }
     float pace;
     if (!realNumber(args[1],30,600,pace)) { invalid(); return; }
@@ -161,7 +174,7 @@ void processCommand(char* line) {
     if(!configureLineMotor(reference,offset,kp,ki,start)){invalid();return;}Serial.println(F("OK LINEMOTOR"));reportLineTuning();return;
   }
   if (!strcmp(cmd, "STOP") && count == 1) {
-    stopRobot(); releaseWirelessControl(); Serial.println(F("OK STOP")); return;
+    stopRobot("USB STOP"); releaseWirelessControl(); Serial.println(F("OK STOP")); return;
   }
   if (!strcmp(cmd, "HELLO") && count == 1) {
     if(!ROBOT_LINE_ONLY && !independentRun())stopRobot();
@@ -341,7 +354,7 @@ void readCommands() {
   // Bounded work prevents continuous input from starving sensors/watchdog.
   for (uint8_t budget = 0; budget < 32 && Serial.available(); ++budget) {
     char c = (char)Serial.read(); lastInput = millis();
-    if (c == '!') { stopRobot();releaseWirelessControl(); inputLength = 0; discardLine = true; }
+    if (c == '!') { stopRobot("USB emergency stop");releaseWirelessControl(); inputLength = 0; discardLine = true; }
     else if (c == '\r' || c == '\n') {
       if (!discardLine && inputLength) { input[inputLength] = 0; processCommand(input); }
       inputLength = 0; discardLine = false;
@@ -352,6 +365,6 @@ void readCommands() {
     }
   }
   if (inputLength && (uint32_t)(millis() - lastInput) >= 1000) {
-    if(!wifiToken)stopRobot(); inputLength = 0; discardLine = true;
+    if(!wifiToken && !independentRun())stopRobot(); inputLength = 0; discardLine = true;
   }
 }

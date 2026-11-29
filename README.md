@@ -16,3 +16,9 @@ To enable the phone GUI, first copy [Robot/WirelessSecrets.example.h](Robot/Wire
 The [Robot folder](Robot/) contains the firmware. Start with [HardwareProfile.h](Robot/HardwareProfile.h) for the hardware configuration. Edit [WirelessPage.h](Robot/WirelessPage.h) to change the phone GUI, run `python3 build_wifi_page.py` from the repository root, and upload the sketch again.
 
 The [controller folder](controller/) contains the USB GUI and serial connection code. Run `python3 controller/controller.py --demo` to try GUI changes without connecting the car.
+
+## Tournament wall recovery
+
+**Test wall following** uses the fixed left sonar to track a 10 cm gap. Below 8 cm the car tightens its right turn. At 3 cm the right wheel stops. If the powered left wheel stalls during a right correction, or near-contact readings persist, the car spins right with the wheels powered in opposite directions. If clearance has not returned after 750 ms, both wheels reverse until either wheel travels 65 mm or 900 ms elapse. The car then retries the spin. The phone displays `WALL_RECOVERY_SPIN_RIGHT` or `WALL_RECOVERY_REVERSE` during these maneuvers.
+
+The powered-wheel starting floors are 79 mm/s and PWM 61, subject to the configured power limit. Physical breakaway torque and clearance on the course still need testing.

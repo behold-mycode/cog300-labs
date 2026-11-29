@@ -81,9 +81,7 @@ void serviceBench(){
 bool startArenaSearch() {
   stopRobot();
   if (lineTapeLevel<0) {navigationState="OBJECT_IR_UNCALIBRATED";return false;}
-  if (!odometry.configured || !odometry.sampled || !encodersEnabled()) {
-    navigationState="OBJECT_ENCODERS_REQUIRED";return false;
-  }
+
   radarEnable();
   if (!radarReady()) {navigationState="OBJECT_SERVO_UNAVAILABLE";return false;}
   geometry.frontSensor=hardware::CAR.frontSonar;
@@ -99,10 +97,9 @@ bool startArenaSearch() {
 void cancelArenaSearch() {search.stop();}
 
 void serviceArenaSearch() {
-  if (!encodersEnabled() || !odometry.configured || !odometry.sampled) {
-    finish("OBJECT_ENCODERS_REQUIRED");return;
-  }
+  // Alignment, reverse and inward turns have time bounds if ticks disappear.
   const auto speed=search.step(geometry,motionInput(),lineMask(),radarReading());
+  if(search.state==arena::Search::BOUNDARY_SCAN){radarStartBench();return;}
   if(search.state==arena::Search::IDLE){finish(search.reason);return;}
   navigationState=search.reason;
   driveArenaWheels(speed.left,speed.right);
