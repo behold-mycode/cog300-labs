@@ -138,10 +138,14 @@ int main(){
   backing=false;odometry.pose.heading=0;serviceAt(0,0,80,90);
   scanScene(0,true);
   assert(search.state==arena::Search::DRIVE && plotLock[1]>0 && plotLock[1]<1000);
+  assert(selectedRank==3 && completedRanges[selectedFirst]==800 && completedRanges[selectedLast]==800);
+  const unsigned selectedSweep=completedSweep;
   for(int path=5;path<=800;path+=5){
     serviceAt(path,0,50,90);
     assert(search.state==arena::Search::DRIVE && wantedLeft>0 && wantedRight>0);
   }
+  char radar[1024];radarWirelessStatus(radar,sizeof(radar));
+  assert(completedSweep==selectedSweep && strstr(radar,"\"last\":{") && strstr(radar,"\"bench\":false,\"rank\":3"));
   serviceAt(805,0,10,90);assert(search.state==arena::Search::ALIGN);
   odometry.pose.heading-=maze::PI_F/4;
   serviceAt(805,0,70,90);assert(search.state==arena::Search::DRIVE);
@@ -150,5 +154,12 @@ int main(){
   for(int n=0;n<240 && search.state==arena::Search::SCAN;++n)serviceAt(0,0,150,90);
   assert(search.state==arena::Search::DRIVE && !plotLock[1]);
   serviceAt(5,0,150,90);assert(wantedLeft>0 && wantedRight>0);
+  assert(completedSweep && selectedRank==0);
+  assert(radarStartBench());
+  for(int j=0;j<250 && !completedSweep;++j){
+    const int cm=abs(radarBearing())<=12?80:220;
+    serviceAt(5,0,cm,90);
+  }
+  assert(completedBench && selectedRank==3 && plotLock[1]==800 && !motorDemandActive());
   stopRobot();assert(mode==MANUAL && !motorDemandActive());
 }

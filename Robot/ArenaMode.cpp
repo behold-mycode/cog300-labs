@@ -23,6 +23,13 @@ static unsigned plotCount=0,plotNext=0;
 static uint16_t plotSweep=0,sourceSweep=0;
 static uint32_t plotTime=0;
 static int plotLock[3]={};
+using Sweep = arena::Search;
+static int16_t benchRanges[Sweep::count], completedRanges[Sweep::count];
+static int selectedFirst,selectedLast,selectedRank,selectedTurn;
+static bool completedBench;
+static unsigned completedSweep;
+static uint32_t completedPoseEpoch;
+static float completedHeading;
 void radarWirelessStatus(char* out,size_t size){
   if(!size)return;
   size_t used=0;
@@ -38,10 +45,25 @@ void radarWirelessStatus(char* out,size_t size){
   }
   append("%s","],\"lock\":[");
   if(plotLock[1]>0)append("%d,%d,%d",plotLock[0],plotLock[1],plotLock[2]);
-  append("],\"sweepMs\":%lu}",(unsigned long)(mode==RADAR_SCAN?benchDuration:0));
+  append("],\"sweepMs\":%lu",(unsigned long)(mode==RADAR_SCAN?benchDuration:0));
+  if(completedSweep){
+    append(",\"last\":{\"id\":%u,\"bench\":%s,\"rank\":%d,\"edges\":[%d,%d],\"turn\":%d,\"epoch\":%lu,\"heading\":%.4f,\"target\":[%d,%d,%d],\"ranges\":[",
+           completedSweep,completedBench?"true":"false",selectedRank,selectedFirst,selectedLast,
+           selectedTurn,(unsigned long)completedPoseEpoch,completedHeading,plotLock[0],plotLock[1],plotLock[2]);
+    for(int j=0;j<Sweep::count;++j)append("%s%d",j?",":"",completedRanges[j]);
+    append("%s","],\"starts\":[");
+    bool first=true;
+    for(int j=0;j<Sweep::count;++j){
+      if(completedRanges[j]>0 && (!j || !Sweep::adjacent(completedRanges[j-1],completedRanges[j],Sweep::spacing))){
+        append("%s%d",first?"":",",j);first=false;
+      }
+    }
+    append("%s","]}");
+  }
+  append("%s","}");
 }
 void radarPoint(uint16_t sweep,int angle,int mm,int segment){
-  if(!plotCount||sweep!=sourceSweep){plotCount=0;plotNext=0;plotLock[1]=0;sourceSweep=sweep;++plotSweep;}
+  if(!plotCount||sweep!=sourceSweep){plotCount=0;plotNext=0;sourceSweep=sweep;++plotSweep;}
   plotTail[plotNext]={(int16_t)angle,(int16_t)mm,(int16_t)segment};
   plotNext=(plotNext+1)%8;if(plotCount<8)++plotCount;
   plotTime=millis();
@@ -49,9 +71,14 @@ void radarPoint(uint16_t sweep,int angle,int mm,int segment){
   Serial.print(F("RADAR,"));Serial.print(plotSweep);Serial.print(',');Serial.print(angle);
   Serial.print(',');Serial.print(mm);Serial.print(',');Serial.println(segment);
 }
-void radarLock(int angle,int mm,int width){
+void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench){
+  memcpy(completedRanges,ranges,sizeof(completedRanges));
+  completedSweep=plotSweep;completedPoseEpoch=odometryEpoch;completedHeading=odometry.pose.heading;
+  completedBench=bench;selectedRank=rank;selectedTurn=turn;
+  selectedFirst=first;selectedLast=last;
   plotLock[0]=angle;plotLock[1]=mm;plotLock[2]=width;
   if (!Serial) return;
+  if(!mm)return;
   Serial.print(F("LOCK,"));Serial.print(angle);Serial.print(',');Serial.print(mm);
   Serial.print(',');Serial.println(width);
 }
@@ -59,7 +86,7 @@ bool radarStartBench(){
   stopRobot();
   radarEnable();
   if(!radarReady()){navigationState="OBJECT_SERVO_UNAVAILABLE";return false;}
-  plotCount=0;
+  plotCount=0;completedSweep=0;plotLock[1]=0;
   mode=RADAR_SCAN;navigationState="RADAR_BENCH_SCAN";
   ++benchSweep;benchAngle=-RADAR_MAX_DEGREES;benchDirection=1;benchSegment=0;benchPrevious=-1;
   benchDuration=0;benchStarted=benchAimAt=millis();radarAim(benchAngle);return true;
@@ -72,7 +99,11 @@ void serviceBench(){
   int mm=fresh && r.status==RANGE_VALID?(int)lroundf(r.cm*10):(fresh && r.status==RANGE_NO_RETURN?-1:-2);
   if(mm>0 && (benchPrevious<0 || !arena::Search::adjacent(benchPrevious,mm,benchStep)))++benchSegment;
   radarPoint(benchSweep,benchAngle,mm,mm>0?benchSegment:0);benchPrevious=mm;
+  benchRanges[(benchAngle+RADAR_MAX_DEGREES)/benchStep]=mm;
   if(benchDirection*benchAngle==RADAR_MAX_DEGREES){
+    const auto best=Sweep::choose(benchRanges);
+    radarComplete(benchRanges,best.first,best.last,best.rank,lroundf(best.angle/Sweep::rad),best.range,
+                  lroundf(best.width),0,true);
     benchDuration=millis()-benchStarted;benchStarted=millis();
     ++benchSweep;benchDirection=-benchDirection;benchSegment=0;benchPrevious=-1;
   }else benchAngle+=benchDirection*benchStep;
@@ -86,7 +117,7 @@ bool startArenaSearch() {
   if (!radarReady()) {navigationState="OBJECT_SERVO_UNAVAILABLE";return false;}
   geometry.frontSensor=hardware::CAR.frontSonar;
   geometry.halfWidth=hardware::CAR.halfWidth;
-  plotCount=0;plotLock[1]=0;
+  plotCount=0;completedSweep=0;plotLock[1]=0;
   resetWallFeedback();
   mode=ARENA_SEARCH;
   search.begin(motionInput());

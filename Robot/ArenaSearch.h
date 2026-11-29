@@ -3,7 +3,7 @@
 #include "RadarSensor.h"
 
 void radarPoint(uint16_t sweep,int degrees,int mm,int segment);
-void radarLock(int degrees,int mm,int width);
+void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench);
 
 namespace arena {
 class Search {
@@ -66,10 +66,11 @@ class Search {
     const float correction=wall::limit(maze::wrap(targetHeading-i.pose.heading)*130,-70,70);
     return {140-correction,140+correction};
   }
-private:
+public:
   static constexpr float rad=maze::PI_F/180;
   static constexpr int spacing=3,count=2*RADAR_MAX_DEGREES/spacing+1;
-  struct Candidate { int rank=0;float width=0,x=0,y=0; };
+  struct Candidate { int rank=0;float width=0,angle=0;int range=0,first=-1,last=-1; };
+private:
   int16_t mm[count]={};
   uint16_t sweep=0;
   uint32_t aimedAt=0,lastSequence=0,motionAt=0;
@@ -100,7 +101,7 @@ private:
   }
   // Positive range jumps and completed out-of-range echoes are evidence of
   // an object's edge. A missing/invalid pulse is only a gap in the data.
-  bool foregroundEdge(int edge,int direction)const{
+  static bool foregroundEdge(const int16_t* mm,int edge,int direction){
     for(int offset=1;offset<=3;++offset){
       const int j=edge+direction*offset;
       if(j<0 || j>=count)break;
@@ -110,12 +111,12 @@ private:
     }
     return false;
   }
-  bool foreground(int first,int end)const{
+  static bool foreground(const int16_t* mm,int first,int end){
     if(first==0 || end==count || end-first<3)return false;
     const int last=end-1;
     if((mm[first-1]>0 && mm[first-1]<mm[first]) ||
        (mm[end]>0 && mm[end]<mm[last]))return false;
-    if(foregroundEdge(first,-1) && foregroundEdge(last,1))return true;
+    if(foregroundEdge(mm,first,-1) && foregroundEdge(mm,last,1))return true;
     // An isolated round face can have weak echoes beyond both shoulders.
     // Require a sustained nearer centre instead of treating dropout as width.
     if(end-first<7)return false;
@@ -124,7 +125,8 @@ private:
     const float shoulder=fminf((mm[first]+mm[first+1])*.5f,(mm[last]+mm[last-1])*.5f);
     return shoulder-centre>=fmaxf(20,.035f*centre);
   }
-  void selectTarget(const wall::Config& c,const wall::Input& i){
+public:
+  static Candidate choose(const int16_t* mm){
     Candidate best;
     for(int n=0;n<count;){
       if(mm[n]<=0){++n;continue;}
@@ -135,24 +137,24 @@ private:
       const float width=2*mm[middle]*sinf((n-first)*spacing*rad*.5f);
       const bool left=n==count,right=first==0;
       const bool clipped=n-first>=2 && left!=right &&
-        foregroundEdge(left?first:n-1,left?-1:1);
+        foregroundEdge(mm,left?first:n-1,left?-1:1);
       // A completed foreground outranks a partial or ambiguous return.
       // Uniform background across the whole sweep supplies no object bearing.
       if(left && right)continue;
-      const int rank=foreground(first,n)?3:clipped?2:1;
+      const int rank=foreground(mm,first,n)?3:clipped?2:1;
       if(rank<best.rank || (rank==best.rank && width<=best.width))continue;
-      const float h=i.pose.heading;
-      best={rank,width,i.pose.x+c.frontSensor*cosf(h)+mm[middle]*cosf(h+angle),
-                       i.pose.y+c.frontSensor*sinf(h)+mm[middle]*sinf(h+angle)};
+      best={rank,width,angle,mm[middle],first,n-1};
     }
-    targetHeading=i.pose.heading;
-    if(best.rank){
-      const float dx=best.x-i.pose.x,dy=best.y-i.pose.y;
-      targetHeading=atan2f(dy,dx);
-      const float h=i.pose.heading;
-      const float x=dx*cosf(h)+dy*sinf(h)-c.frontSensor,y=-dx*sinf(h)+dy*cosf(h);
-      radarLock(lroundf(atan2f(y,x)/rad),lroundf(hypotf(x,y)),lroundf(best.width));
-    }
+    return best;
+  }
+private:
+  void selectTarget(const wall::Config& c,const wall::Input& i){
+    const Candidate best=choose(mm);
+    const float turnAngle=best.rank?atan2f(best.range*sinf(best.angle),
+                                          c.frontSensor+best.range*cosf(best.angle)):0.f;
+    targetHeading=i.pose.heading+turnAngle;
+    radarComplete(mm,best.first,best.last,best.rank,lroundf(best.angle/rad),best.range,
+                  lroundf(best.width),lroundf(turnAngle/rad),false);
     motionAt=i.now;radarAim(0);
     state=fabsf(maze::wrap(targetHeading-i.pose.heading))>6*rad?ALIGN:DRIVE;
     reason=state==ALIGN?"OBJECT_AIMING":best.rank?"OBJECT_CHARGING":"OBJECT_FORWARD_NO_BEARING";

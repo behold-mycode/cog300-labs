@@ -13,9 +13,9 @@ static const char wirelessPage[]=R"HTML(<!doctype html>
 <p class="hint" id="controlHint">Autonomous driving continues if the phone disconnects. STOP ends the run.</p>
 <section><h2>Driving controls</h2><p class="hint">Each tournament stage has its own speed. Changing a slider saves that speed on the robot.</p><div id="speeds"></div><p class="hint" id="applied">Waiting for current settings…</p></section>
 <section><h2>Object radar</h2>
-<p id="arenaState" aria-live="polite"></p><p class="hint">Place the car inside the arena. The servo sweeps 180°. The car approaches the widest visible target ahead or turns briefly to get a better view. Keep this page open.</p>
+<p id="arenaState" aria-live="polite"></p><p class="hint">The plot shows echoes relative to the car when it scanned.</p>
 <canvas id="radarPlot" width="600" height="260" role="img" aria-label="Measured echo ranges at commanded servo bearings, forward at top" aria-describedby="radarMeta"></canvas>
-<p id="radarMeta">Waiting for scanner setup.</p><p class="hint">Each dot is one echo at the commanded servo angle. The axis starts at the sonar.</p>
+<p id="radarMeta">Waiting for scanner setup.</p><p class="hint">Connected dots belong to one group of echoes. Orange marks the selected group. The square marks its estimated centre.</p>
 
 <details><summary>Measured bearings and ranges</summary><table><thead><tr><th scope="col">Servo command (° left)</th><th scope="col">Range (mm)</th></tr></thead><tbody id="radarRows"></tbody></table></details>
 <fieldset disabled><button id="radarScan" type="button" class="secondary">Scan in place</button></fieldset></section><section><h2>Live path</h2><canvas id="path" role="img" aria-label="Live estimated robot path and heading">Estimated path; numerical position is shown below.</canvas><div id="pathMeta">Waiting for encoder position…</div><div class="actions"><button class="secondary" id="record">Pause trail</button><button class="secondary" id="clear">Clear trail</button><button class="secondary" id="download" disabled>Download run</button><button class="secondary" id="mark" disabled>Mark missed turn</button></div><p class="hint">Updates during the run. Arrow = robot heading; the grid label shows the scale. This is an encoder estimate, not a map of the tape. Wheel slip causes drift. Recording stays in this page until downloaded.</p></section>
@@ -94,7 +94,17 @@ function renderRadar(s){
   const newest=r.points||[];
   for(const [angle,range,segment] of newest)radarPoints.set(angle,{angle,range,segment});
  }
- const points=[...radarPoints.values()].sort((a,b)=>a.angle-b.angle),lock=r?.lock||[],age=r?((s.ms-r.ms)>>>0):0;
+ let points=[...radarPoints.values()].sort((a,b)=>a.angle-b.angle),lock=r?.lock||[],age=r?((s.ms-r.ms)>>>0):0;
+ const last=packet?.last;
+ if(last){
+   const starts=new Set(last.starts);let segment=0;
+   points=last.ranges.map((range,i)=>{
+     if(starts.has(i))segment++;
+     return {angle:-90+3*i,range,segment:range>0?segment:0,
+             selected:last.rank>0 && i>=last.edges[0] && i<=last.edges[1]};
+   });
+   lock=last.rank?last.target:[];
+ }
  const extent=Math.max(500,...points.map(p=>p.range),lock[1]||0);
  const w=radarPlot.width,h=radarPlot.height,x=w/2,y=h-25,k=Math.min((x-12)/extent,(y-15)/extent);
  const xy=(a,d)=>[x-Math.sin(a*Math.PI/180)*d*k,y-Math.cos(a*Math.PI/180)*d*k];
@@ -103,16 +113,35 @@ function renderRadar(s){
  for(const fraction of [.5,1]){const tick=y-extent*k*fraction;c.fillRect(x-3,tick,6,1)}
  c.font='15px system-ui';c.fillStyle='#536574';c.fillText('Forward',x+5,17);c.fillText('Left',10,y+15);c.fillText('Right',w-48,y+15);
  c.fillText(Math.round(extent)+' mm',x+6,y-extent*k+30);
- c.fillStyle='#145ca0';
+ const colors=['#236393','#22746b','#635786'];
+ let previous=null;
  for(const p of points){
-  if(p.range<=0)continue;
+  if(p.range<=0){previous=null;continue}
   const [px,py]=xy(p.angle,p.range);
-  c.beginPath();c.arc(px,py,3,0,2*Math.PI);c.fill();
+  c.strokeStyle=c.fillStyle=p.selected?'#ad4209':colors[(p.segment+2)%colors.length];
+  if(previous && previous.segment===p.segment && p.angle-previous.angle<=3){
+    c.lineWidth=p.selected?5:2;c.beginPath();c.moveTo(...xy(previous.angle,previous.range));c.lineTo(px,py);c.stroke();
+  }
+  c.beginPath();c.arc(px,py,p.selected?4:3,0,2*Math.PI);c.fill();previous=p;
  }
- if(lock.length===3){const [px,py]=xy(lock[0],lock[1]);c.strokeStyle='#9d341c';c.lineWidth=3;c.strokeRect(px-7,py-7,14,14)}
+ if(lock.length===3){
+   const [px,py]=xy(lock[0],lock[1]);c.strokeStyle='#a3370b';c.lineWidth=3;c.strokeRect(px-8,py-8,16,16);
+   c.fillStyle='#772605';c.font='bold 16px system-ui';c.fillText('Target',Math.min(w-57,px+12),Math.max(18,py-10));
+ }
+ const bearing=a=>a===0?'straight ahead':Math.abs(a)+'° '+(a>0?'left':'right');
  el('radarMeta').textContent=!s?'Scanner updates interrupted.':!packet?'Waiting for the first scan.':!r?'No current stationary sweep · '+s.state:
   'Sweep '+r.sweep+' · '+points.filter(p=>p.range>0).length+' returns · '+(age/1000).toFixed(1)+' s since sample · '+s.state+(r.sweepMs?' · Last sweep '+(r.sweepMs/1000).toFixed(2)+' s':'')+
   (lock.length===3?' · Target □ '+lock[0]+'°, '+lock[1]+' mm away, '+lock[2]+' mm wide':' · No target lock');
+ if(last){
+   const decision=last.rank?
+     ['','Weak candidate','Clipped candidate','Foreground candidate'][last.rank]+' at '+bearing(lock[0])+', '+(lock[1]/10).toFixed(1)+' cm away, '+lock[2]+' mm wide':
+     'No target selected';
+   const action=last.bench?'Scan in place':last.rank?'Chosen drive heading: '+bearing(last.turn):'Chosen drive heading: straight ahead (fallback)';
+   const delta=s.pose?.[2]-last.heading;
+   const actual=!last.bench && s.poseReady && s.poseEpoch===last.epoch && Number.isFinite(delta)?
+     ' · Encoder heading since scan: '+bearing(Math.round(Math.atan2(Math.sin(delta),Math.cos(delta))*180/Math.PI)):'';
+   el('radarMeta').textContent='Last completed sweep '+last.id+' · '+points.filter(p=>p.range>0).length+' returns · '+decision+' · '+action+actual;
+ }
  const rows=points.map(p=>{const tr=document.createElement('tr');for(const v of [p.angle,p.range>0?p.range:p.range===-1?'No return':'Invalid echo']){const td=document.createElement('td');td.textContent=v;tr.append(td)}return tr});el('radarRows').replaceChildren(...rows);
 }
 el('radarScan').onclick=()=>act('RADAR SCAN');

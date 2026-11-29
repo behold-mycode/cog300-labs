@@ -25,7 +25,7 @@ bool apReady=false,pending=false;
 int serverSocket=-1,clientSocket=-1;
 uint32_t started=0,clientSince=0,nextPoll=0,wifiMaxUs=0;
 char transmit[320]{};size_t txSize=0,txOffset=0;
-char responseHeader[240]{},statusBody[1320]{};
+char responseHeader[240]{},statusBody[2048]{};
 const char* responseBody=nullptr;
 size_t responseOffset=0,headerSize=0,bodySize=0,sendingSize=0;
 
@@ -78,7 +78,7 @@ void beginOperation(Operation op,int amount=0){
  started=millis();pending=true;
 }
 void status(bool ok,uint32_t returnedToken){
- char line[420];lineWirelessStatus(line,sizeof(line));
+ char line[1024];lineWirelessStatus(line,sizeof(line));
  const auto& pose=odometry.pose;
  snprintf(statusBody,sizeof(statusBody),"{\"ok\":%s,\"token\":%lu,\"owner\":\"%s\",\"state\":\"%s\",\"mode\":\"%s\",\"run\":\"%s\",\"lastExit\":\"%s\",\"cm\":[%.1f,%.1f],\"ir\":%u,\"pwm\":[%d,%d],\"radioMaxUs\":%lu,\"ms\":%lu,\"poseEpoch\":%lu,\"poseReady\":%s,\"pose\":[%.1f,%.1f,%.4f],%s}",
   ok?"true":"false",(unsigned long)returnedToken,controlSession?"USB":wirelessControlToken()?"Wi-Fi":"none",
