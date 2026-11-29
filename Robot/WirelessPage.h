@@ -154,13 +154,15 @@ function displayRun(s,stale=false){
  const range=v=>v>=0?v+' cm':'no echo';
  let readings='Wheel PWM L / R '+s.pwm.join(' / ')+' · measured '+s.speed.map(Math.round).join(' / ')+' mm/s';
  if(s.cm){
-   const scanning=s.mode==='RADAR_SCAN'||s.state==='OBJECT_FRONT_SWEEP'||s.state==='TOURNAMENT_ARENA_ENTRY_LEFT'||s.state==='TOURNAMENT_ENTERING_ARENA';
-   readings+=' · left sonar '+(s.mode==='ARENA_SEARCH'||scanning?'paused':range(s.cm[0]));
+   const scanning=s.mode==='RADAR_SCAN'||s.state==='OBJECT_FRONT_SWEEP'||s.state==='OBJECT_EDGE_SWEEP';
+   const entering=s.state==='TOURNAMENT_ARENA_ENTRY_LEFT'||s.state==='TOURNAMENT_ENTERING_ARENA';
+   readings+=' · left sonar '+(s.mode==='ARENA_SEARCH'||scanning||entering?'paused':range(s.cm[0]));
    if(scanning){
      const point=s.radar?.points?.at(-1);
      const fresh=point&&((s.ms-s.radar.ms)>>>0)<=2000;
      readings+=fresh?' · scanner '+point[0]+'° · '+(point[1]>0?range(point[1]/10):point[1]===-1?'no return':'invalid echo'):' · waiting for scan sample';
-   }else readings+=' · front '+range(s.cm[1]);
+   }else if(entering)readings+=' · scanner aimed right';
+   else readings+=' · front '+range(s.cm[1]);
  }
  el('runReadings').textContent=(stale?'Last readings · ':'')+readings;
  el('runExit').textContent=s.mode==='MANUAL' && s.lastExit?s.lastExit:'';

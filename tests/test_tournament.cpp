@@ -64,7 +64,7 @@ static void checkWall(bool left,bool fromWall=false){
   assert(tournament.stage==Tournament::ENTRY);
   serviceAt(path+=14,7,70,12);serviceAt(path+=10,0,70,12);
   assert(tournament.stage==Tournament::ENTRY_TURN && wantedLeft>0 && wantedRight>wantedLeft);
-  odometry.pose.heading+=maze::PI_F/6;
+  odometry.pose.heading+=maze::PI_F/9;
   serviceAt(path,0,70,12);
   assert(tournament.stage==Tournament::INSIDE);
   serviceAt(path+=5,1,15,12);
@@ -144,9 +144,9 @@ int main(){
   const float start=(odometry.pose.left+odometry.pose.right)*.5f;
   assert(radarBearing()==-90);
   serviceAt(start,0,17,90);assert(mode==TOURNAMENT && wantedLeft>0 && wantedRight>wantedLeft);
-  odometry.pose.heading+=maze::PI_F/6;
+  odometry.pose.heading+=maze::PI_F/9;
   for(int j=1;j<=10;++j)serviceAt(start+j*10,0,70,90);
-  assert(radarBearing()>-90 && wantedLeft>0 && wantedRight>0);
+  assert(radarBearing()==-90 && wantedLeft>0 && wantedRight>0);
   serviceAt(start+110,0,17,90);assert(wantedLeft>0 && wantedRight>0);
   serviceAt(start+799,1,17,90);assert(mode==TOURNAMENT);
   serviceAt(start+800,0,100,90);assert(mode==ARENA_SEARCH);
@@ -164,7 +164,7 @@ int main(){
   assert(selectedRank==3 && completedRanges[selectedFirst]==800 && completedRanges[selectedLast]==800);
   const unsigned selectedSweep=completedSweep;
   for(int path=5;path<=800;path+=5){
-    serviceAt(path,0,50,90);
+    serviceAt(path,0,path==700?10:50,90);
     assert(search.state==arena::Search::DRIVE && wantedLeft>0 && wantedRight>0);
   }
   char radar[1024];radarWirelessStatus(radar,sizeof(radar));
@@ -190,6 +190,33 @@ int main(){
     serviceAt(5,0,70,90);
     assert(wantedLeft>0 && wantedRight>0 && side*(wantedRight-wantedLeft)>0);
   }
+  // Force a clipped near face on each servo limit, then expose it from
+  // a second heading. The other face is fully measured on the first sweep.
+  for(int side:{-1,1}){
+    odometry.pose.heading=0;
+    assert(startArenaSearch());
+    for(int n=0;n<240 && search.state==arena::Search::SCAN;++n){
+      const int a=radarBearing()*side;
+      serviceAt(5,0,a>=78?80:abs(a)<=6?65:abs(a+45)<=6?70:220,90);
+    }
+    assert(search.state==arena::Search::EXTEND_VIEW);
+    serviceAt(5,0,220,90);
+    assert(side*(wantedRight-wantedLeft)>0);
+    odometry.pose.heading=side*30*arena::Search::rad;
+    serviceAt(5,0,220,90);
+    assert(search.state==arena::Search::SCAN && abs(radarBearing())<75);
+    for(int n=0;n<100 && search.state==arena::Search::SCAN;++n){
+      const int a=radarBearing()*side;
+      serviceAt(5,0,a>=45 && a<=75?80:220,90);
+    }
+    assert(selectedGroups==3 && selectedRank==3 && plotLock[0]==side*60);
+    assert(search.state==arena::Search::ALIGN);
+  }
+  // End the entry at 800 mm even if wheel slip prevents reaching 20 degrees.
+  assert(startTournament(TournamentStart::Arena));
+  const float entryStart=(odometry.pose.left+odometry.pose.right)*.5f;
+  serviceAt(entryStart+799,0,70,90);assert(tournament.stage==Tournament::ENTRY_TURN);
+  serviceAt(entryStart+800,0,70,90);assert(mode==ARENA_SEARCH && search.state==arena::Search::SCAN);
   assert(radarStartBench());
   for(int j=0;j<250 && !completedSweep;++j){
     const int cm=abs(radarBearing())<=12?80:220;

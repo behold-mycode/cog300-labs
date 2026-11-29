@@ -17,7 +17,7 @@ public:
   void beginArenaEntry() {
     testOnly = false;
     stage = ENTRY_TURN;
-    entryHeading = odometry.pose.heading + maze::PI_F / 6.f;
+    entryHeading = odometry.pose.heading + maze::PI_F / 9.f;
     entryTravel = (odometry.pose.left + odometry.pose.right) * .5f;
     startEntrySweep();
   }
@@ -53,7 +53,10 @@ public:
       }
     }
     if(stage==ENTRY && !tape) beginArenaEntry();
-    if(stage==ENTRY_TURN || stage==INSIDE)serviceEntrySweep();
+    const float travel=(odometry.pose.left+odometry.pose.right)*.5f;
+    if((stage==ENTRY_TURN || stage==INSIDE) && travel-entryTravel>=800.f){
+      stopMotor();return true;
+    }
     if(stage==ENTRY_TURN){
       const float error=maze::wrap(entryHeading-odometry.pose.heading);
       if(error > 3.f*maze::PI_F/180.f){
@@ -64,8 +67,6 @@ public:
       stage=INSIDE;
     }
     if(stage==ENTRY || stage==INSIDE){
-      const float travel = (odometry.pose.left + odometry.pose.right) * .5f;
-      if(stage==INSIDE && travel-entryTravel >= 800.f){stopMotor();return true;}
       float correction=wall::limit(maze::wrap(entryHeading-odometry.pose.heading)*80,-30,30);
       driveArenaWheels(120-correction,120+correction);
       navigationState=stage==INSIDE?"TOURNAMENT_ENTERING_ARENA":"TOURNAMENT_CROSSING_STRIPE";return false;

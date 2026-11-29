@@ -28,4 +28,3 @@ SensorReading radarReading(); // sequence zero while waiting for a new aim's fir
 
 bool scanningArenaEntry();
 void startEntrySweep();
-void serviceEntrySweep();

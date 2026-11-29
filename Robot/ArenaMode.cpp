@@ -71,9 +71,9 @@ void radarPoint(uint16_t sweep,int angle,int mm,int segment){
   Serial.print(F("RADAR,"));Serial.print(plotSweep);Serial.print(',');Serial.print(angle);
   Serial.print(',');Serial.print(mm);Serial.print(',');Serial.println(segment);
 }
-void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench,int groups){
+void radarComplete(const int16_t* ranges,int first,int last,int rank,int angle,int mm,int width,int turn,bool bench,int groups,float heading){
   memcpy(completedRanges,ranges,sizeof(completedRanges));
-  completedSweep=plotSweep;completedPoseEpoch=odometryEpoch;completedHeading=odometry.pose.heading;
+  completedSweep=plotSweep;completedPoseEpoch=odometryEpoch;completedHeading=heading;
   selectedGroups=groups;completedBench=bench;selectedRank=rank;selectedTurn=turn;
   selectedFirst=first;selectedLast=last;
   plotLock[0]=angle;plotLock[1]=mm;plotLock[2]=width;
@@ -91,27 +91,8 @@ bool radarStartBench(){
   ++benchSweep;benchAngle=-RADAR_MAX_DEGREES;benchDirection=1;benchSegment=0;benchPrevious=-1;
   benchDuration=0;benchStarted=benchAimAt=millis();radarAim(benchAngle);return true;
 }
-// Moving echoes are preliminary. Keep them out of the stationary width
-// calculation because each was acquired from a different chassis pose.
-static int entryAngle;
-static uint32_t entryAimAt, entrySequence;
 void startEntrySweep(){
-  completedSweep=0;plotCount=0;plotLock[1]=0;
-  entryAngle=-RADAR_MAX_DEGREES;entrySequence=0;
-  entryAimAt=millis();++benchSweep;radarAim(entryAngle);
-}
-void serviceEntrySweep(){
-  if(entryAngle>RADAR_MAX_DEGREES)return;
-  const auto r=radarReading();
-  const bool fresh=r.sequence && r.sequence!=entrySequence &&
-      (int32_t)(r.sampledMs-entryAimAt)>0 && r.status!=RANGE_STALE;
-  if(!fresh && millis()-entryAimAt<950)return;
-  const int mm=fresh && r.status==RANGE_VALID?lroundf(r.cm*10):
-               fresh && r.status==RANGE_NO_RETURN?-1:-2;
-  if(fresh)entrySequence=r.sequence;
-  radarPoint(benchSweep,entryAngle,mm,mm>0?1:0);
-  entryAngle+=6;entryAimAt=millis();
-  if(entryAngle<=RADAR_MAX_DEGREES)radarAim(entryAngle);
+  completedSweep=0;plotCount=0;plotLock[1]=0;radarAim(-RADAR_MAX_DEGREES);
 }
 void serviceBench(){
   const SensorReading r=radarReading();
@@ -125,7 +106,7 @@ void serviceBench(){
   if(benchDirection*benchAngle==RADAR_MAX_DEGREES){
     const auto best=Sweep::choose(benchRanges);
     radarComplete(benchRanges,best.first,best.last,best.rank,lroundf(best.angle/Sweep::rad),best.range,
-                  lroundf(best.width),0,true,best.groups);
+                  lroundf(best.width),0,true,best.groups,odometry.pose.heading);
     benchDuration=millis()-benchStarted;benchStarted=millis();
     ++benchSweep;benchDirection=-benchDirection;benchSegment=0;benchPrevious=-1;
   }else benchAngle+=benchDirection*benchStep;
