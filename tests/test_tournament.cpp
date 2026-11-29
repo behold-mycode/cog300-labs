@@ -76,7 +76,9 @@ static void scanScene(float path,bool wide){
   }
 }
 int main(){
-  setup();serviceOdometry();char claim[]="CLAIM";
+  setup();serviceOdometry();
+  assert(rightPulse==900 && centrePulse==1500 && leftPulse==2000);
+  char claim[]="CLAIM";
   assert(processWirelessCommand(claim,0));
   for(bool left:{false,true}){
     char wallOnly[16];strcpy(wallOnly,left?"WALLTEST LEFT":"WALLTEST");
@@ -120,22 +122,23 @@ int main(){
   serviceAt(start,0,17,90);assert(mode==TOURNAMENT && wantedLeft>0 && wantedRight>0);
   serviceAt(start+599,1,17,90);assert(mode==TOURNAMENT);
   serviceAt(start+600,0,100,90);assert(mode==ARENA_SEARCH);
-  // A stationary scan must survive IR hits without restarting or driving.
-  for(int n=0;n<12;++n){serviceAt(1000,1,100,90);assert(search.state==arena::Search::SCAN && !motorDemandActive());}
-  scanScene(1000,false);
-  assert((search.state==arena::Search::DRIVE || search.state==arena::Search::ALIGN) && plotLock[1]>0);
-  assert(startArenaSearch());
-  for(int j=0;j<240 && search.state==arena::Search::SCAN;++j)serviceAt(1000,0,100,90);
-  assert(search.state==arena::Search::DRIVE && !plotLock[1]);
+  // An edge interrupts even the first sweep and starts boundary recovery.
   serviceAt(1300,4,60,90);assert(search.state==arena::Search::EDGE_BRAKE);
   serviceAt(1300,4,60,90);serviceAt(1300,4,60,90);
   backing=true;odometry.pose.left-=120;odometry.pose.right-=120;
   serviceAt(1420,0,60,90);assert(search.state==arena::Search::TURN_INWARD);
   odometry.pose.heading-=2.7f;serviceAt(1420,0,60,90);
-  assert(mode==RADAR_SCAN && !motorDemandActive());
-  // One wide foreground observation is enough to begin a direct approach.
+  assert(mode==ARENA_SEARCH && search.state==arena::Search::SCAN && !motorDemandActive());
+  // Finish a new three-view search after the boundary turn.
   backing=false;odometry.pose.heading=0;serviceAt(0,0,80,90);
-  assert(startArenaSearch());scanScene(0,true);
+  for(int path=0;path<=400;path+=200){
+    scanScene(path,true);
+    if(path==400)break;
+    assert(search.state==arena::Search::ADVANCE_TO_SCAN);
+    serviceAt(path+20,0,80,90);assert(wantedLeft>0 && wantedRight>0);
+    serviceAt(path+199,0,80,90);assert(search.state==arena::Search::ADVANCE_TO_SCAN);
+    serviceAt(path+200,0,80,90);assert(search.state==arena::Search::SCAN);
+  }
   assert(search.state==arena::Search::DRIVE);
   for(int path=5;path<=840 && search.state!=arena::Search::FINISH_BACKUP;path+=5)
     {
@@ -151,6 +154,6 @@ int main(){
   serviceAt(800,0,8,90);assert(wantedLeft<0 && wantedRight<0);
   odometry.pose.left-=81;odometry.pose.right-=81;
   serviceAt(800,0,20,90);serviceAt(800,0,20,90);assert(search.state==arena::Search::FINISH_SPIN && wantedLeft<0 && wantedRight>0);
-  serviceAt(800,4,20,90);assert(mode==ARENA_SEARCH && !motorDemandActive());
+  serviceAt(800,4,20,90);assert(mode==ARENA_SEARCH && search.state==arena::Search::EDGE_BRAKE && !motorDemandActive());
   stopRobot();assert(mode==MANUAL && !motorDemandActive());
 }

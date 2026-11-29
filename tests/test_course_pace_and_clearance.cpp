@@ -14,7 +14,7 @@ static int straightPower(int pace,bool arena){
   else{
     assert(startTournament(true));
     nowMs+=500; // Let the newly centered front sonar settle.
-    wallFrame(0,15,80);
+    wallFrame(0,10,80);
   }
   return wantedRight;
 }
@@ -26,7 +26,7 @@ static void checkMaxStraightBalance(bool wall, bool fasterLeft){
   const float startLeft=odometry.pose.left,startRight=odometry.pose.right;
   for(int i=0;i<200;++i){
     nowMs+=10;
-    if(wall){acceptReading(1,15,870);acceptReading(0,80,4640);}
+    if(wall){acceptReading(1,10,580);acceptReading(0,80,4640);}
     serviceNavigation();serviceMotor();
     odometry.pose.left+=motorLeft*(fasterLeft?.020f:.016f);
     odometry.pose.right+=motorRight*(fasterLeft?.016f:.020f);
@@ -57,22 +57,31 @@ int main(){
   for(int n=0;n<10;++n){odometry.pose.left+=8;odometry.pose.right+=4;wallFrame(0,7,14);}
   assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT"));
   assert(motorLeft>motorRight && motorRight>0);
-  wallFrame(0,15,70);wallFrame(0,15,70);
+  wallFrame(0,10,70);wallFrame(0,10,70);
   assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL"));
   for(int cm:{5,10,15,20}){
     stopRobot();assert(startTournament(true));
     for(int j=0;j<20;++j){odometry.pose.left+=5;odometry.pose.right+=5;wallFrame(0,cm,80);}
     assert(mode==TOURNAMENT && wantedRight>0 && wantedLeft>0);
-    if(cm<15)assert(wantedLeft>wantedRight);
-    if(cm==15)assert(wantedLeft==wantedRight);
-    if(cm==20)assert(wantedLeft<wantedRight);
+    if(cm<10)assert(wantedLeft>wantedRight);
+    if(cm==10)assert(wantedLeft==wantedRight);
+    if(cm>10)assert(wantedLeft<wantedRight);
   }
   wallFrame(0,60,25);
   assert(!strcmp(navigationState,"TOURNAMENT_WAIT_CLEARANCE"));
   for(int i=0;i<8;++i)serviceNavigation(); // Same side sample cannot confirm an opening.
   assert(wantedLeft==0 && wantedRight==0);
   wallFrame(0,60,25);
-  assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_LEFT") && wantedRight>wantedLeft);
+  assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT") && wantedLeft>wantedRight);
+  wallFrame(0,60,80);wallFrame(0,60,80); // Opening confirmed before front closes.
+  wallFrame(0,60,25);
+  assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_LEFT"));
+  for(int i=0;i<5;++i){
+    odometry.pose.right+=8;
+    wallFrame(0,60,25);
+  }
+  assert(!strcmp(navigationState,"WALL_RECOVERY_REVERSE"));
+  stopRobot();assert(startTournament(true));nowMs+=600;
   wallFrame(0,7,8);
   assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT") && wantedRight==0);
   for(int i=0;i<8;++i){
@@ -80,7 +89,7 @@ int main(){
     acceptReading(0,-1,0);serviceNavigation();serviceMotor();
     assert(!strcmp(navigationState,"TOURNAMENT_WAIT_CLEARANCE") && !motorDemandActive());
   }
-  wallFrame(0,15,70);
+  wallFrame(0,10,70);
   assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL"));
   nowMs+=STALE_MS;serviceNavigation();serviceMotor();
   assert(!motorDemandActive());
@@ -129,12 +138,34 @@ int main(){
   }
   assert(spins>=2 && backups>=2);
   // Release the simulated wedge. If backing, finish the distance first.
-  for(int n=0;n<60;++n){
-    nowMs+=10;acceptReading(0,80,4640);acceptReading(1,15,870);
+  for(int n=0;n<110;++n){
+    nowMs+=10;acceptReading(0,80,4640);acceptReading(1,10,580);
     if(motorLeft<0 && motorRight<0){odometry.pose.left-=5;odometry.pose.right-=5;}
     serviceNavigation();serviceMotor();
   }
   assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL") && motorLeft>0 && motorRight>0);
+  stopRobot();
+  assert(startTournament(true));nowMs+=600;
+  for(int n=0;n<60;++n){
+    nowMs+=10;
+    if(n%14==0){acceptReading(0,80,4640);acceptReading(1,60,3480);}
+    serviceNavigation();serviceMotor();
+  }
+  assert(!strcmp(navigationState,"WALL_RECOVERY_REVERSE"));
+  stopRobot();
+  assert(startTournament(true));nowMs+=600;
+  for(int n=0;n<66;++n){
+    nowMs+=10;
+    if(n%14==0){acceptReading(0,80,4640);acceptReading(1,3,174);}
+    serviceNavigation();serviceMotor();
+  }
+  assert(!strcmp(navigationState,"WALL_RECOVERY_SPIN_RIGHT"));
+  odometry.pose.left+=hardware::CAR.leftMmPerEdge;
+  nowMs+=10;serviceNavigation();serviceMotor();
+  assert(wantedLeft==120 && wantedRight==-settings.power);
+  odometry.pose.right-=hardware::CAR.rightMmPerEdge;
+  nowMs+=10;serviceNavigation();serviceMotor();
+  assert(wantedLeft==120 && wantedRight==-120);
   stopRobot();
   for(bool wall:{false,true})for(bool fasterLeft:{false,true})checkMaxStraightBalance(wall,fasterLeft);
   // For a straight-to-right pivot, only the reversing bridge waits.

@@ -99,7 +99,6 @@ void cancelArenaSearch() {search.stop();}
 void serviceArenaSearch() {
   // Alignment, reverse and inward turns have time bounds if ticks disappear.
   const auto speed=search.step(geometry,motionInput(),lineMask(),radarReading());
-  if(search.state==arena::Search::BOUNDARY_SCAN){radarStartBench();return;}
   if(search.state==arena::Search::IDLE){finish(search.reason);return;}
   navigationState=search.reason;
   driveArenaWheels(speed.left,speed.right);

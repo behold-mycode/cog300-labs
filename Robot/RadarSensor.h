@@ -12,6 +12,9 @@
 static_assert(RADAR_LEFT_SIGN == 1 || RADAR_LEFT_SIGN == -1, "Use +1 or -1 for the mounting direction");
 constexpr int RADAR_MAX_DEGREES = 90;
 constexpr int RADAR_ENDPOINT_OFFSET_US = 500;
+constexpr int RADAR_RIGHT_OFFSET_US = 600; // Trial endpoint for the mounted scanner.
+static_assert(RADAR_CENTER_US - RADAR_LEFT_SIGN * RADAR_RIGHT_OFFSET_US >= 800 &&
+              RADAR_CENTER_US - RADAR_LEFT_SIGN * RADAR_RIGHT_OFFSET_US <= 2200, "Right endpoint outside calibration range");
 static_assert(RADAR_CENTER_US - RADAR_ENDPOINT_OFFSET_US >= 1000 &&
               RADAR_CENTER_US + RADAR_ENDPOINT_OFFSET_US <= 2000,
               "Default scanner endpoints must fit the provisional 1-2 ms limits");

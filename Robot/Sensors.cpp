@@ -37,7 +37,7 @@ static uint32_t aimChangedMs = 0, settleMs = 0;
 
 static int centrePulse = RADAR_CENTER_US;
 static int leftPulse = RADAR_CENTER_US + RADAR_LEFT_SIGN * RADAR_ENDPOINT_OFFSET_US;
-static int rightPulse = RADAR_CENTER_US - RADAR_LEFT_SIGN * RADAR_ENDPOINT_OFFSET_US;
+static int rightPulse = RADAR_CENTER_US - RADAR_LEFT_SIGN * RADAR_RIGHT_OFFSET_US;
 
 bool radarServoCalibration(int rightUs,int centreUs,int leftUs){
   int rightDelta=rightUs-centreUs,leftDelta=leftUs-centreUs;

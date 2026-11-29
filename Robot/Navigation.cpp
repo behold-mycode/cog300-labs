@@ -216,7 +216,7 @@ void serviceNavigation() {
   }
   if(mode==TOURNAMENT){
     if(tournament.stage!=Tournament::LINE_STAGE){
-      if(tournament.wallStep(progress.leftQuietMs(millis())))startArenaSearch();
+      if(tournament.wallStep(progress.leftQuietMs(millis()), progress.rightQuietMs(millis())))startArenaSearch();
       return;
     }
     if(tournament.atWall()){balancingStraight=false;navigationState="TOURNAMENT_WALL_ENTRY";return;}

@@ -27,7 +27,7 @@ public:
     if(sideCount<2 && !(front.status==RANGE_VALID && front.cm<=30))return false;
     stage=WALL_STAGE;floorAt=millis();floorPath=odometry.pose.path;return true;
   }
-  bool wallStep(uint32_t leftQuietMs) {
+  bool wallStep(uint32_t leftQuietMs, uint32_t rightQuietMs) {
     const float path=odometry.pose.path;
     const uint8_t tape=lineMask();
     if(stage==WALL_STAGE && recovery==TRACK && !testOnly && !frontBlocked){
@@ -59,7 +59,7 @@ public:
     }
     const auto front = frontWallReading();
     const auto left = leftWallReading();
-    constexpr float targetCm = 15.f;
+    constexpr float targetCm = 10.f;
     constexpr float openingCm = 24.f;
     if (left.status != RANGE_VALID) {
       haveSide = false;
@@ -81,13 +81,19 @@ public:
       leftAt = left.sampledMs;
       lastLeft = left.cm;
     }
+    // A long side echo first seen while facing an obstruction may be
+    // looking past a corner. A left opening needs evidence on the approach.
+    if (front.status == RANGE_VALID && front.cm >= 28.f)
+      approachOpening = openingSamples == 2;
+    if (!openingSamples) approachOpening = false;
+    const bool openLeft = approachOpening && openingSamples == 2;
     if (frontBlocked && front.status == RANGE_VALID && front.cm >= 28.f) rate = 0;
     frontBlocked = front.status != RANGE_VALID || front.cm < 28.f;
     const bool uncertainSide = left.status != RANGE_VALID ||
                                (left.cm >= openingCm && openingSamples < 2);
     const bool lostCloseWall = left.status != RANGE_VALID && lastSideSequence && lastLeft <= 5.f;
     const bool closeRightTurn = (left.status == RANGE_VALID && left.cm < 8.f) ||
-        (front.status == RANGE_VALID && front.cm < 28.f && !uncertainSide && openingSamples < 2);
+        (front.status == RANGE_VALID && front.cm < 28.f && !uncertainSide && !openLeft);
     if (recovery == TRACK) {
       // A stalled wheel can also spin or slip and keep reporting edges.
       // A persistent near-contact echo supplies independent evidence.
@@ -95,7 +101,19 @@ public:
                                (closeRightTurn && front.status == RANGE_VALID && front.cm <= 8.f);
       if (!contactPending) contactAt = millis();
       contactPending = nearContact || (contactPending && lostCloseWall);
-      if ((closeRightTurn && motorLeft > 0 && leftQuietMs >= 500) ||
+      const bool cornerLeft = openLeft && front.status == RANGE_VALID && frontBlocked;
+      if (!tryingLeft || (cornerLeft && front.cm >= cornerFrontCm + 3.f)) {
+        cornerAt = millis();
+        cornerFrontCm = front.cm;
+      }
+      tryingLeft = cornerLeft;
+      // Wheel ticks can continue while the tyres slip against the wall.
+      // Give a left turn time to open up the measured clearance ahead.
+      if ((openLeft && motorRight > 0 && rightQuietMs >= 350) ||
+          (cornerLeft && millis() - cornerAt >= 600)) {
+        beginRecovery(BACK_OUT);
+        escapeLeftOpening = true;
+      } else if ((closeRightTurn && motorLeft > 0 && leftQuietMs >= 500) ||
           (contactPending && millis() - contactAt >= 800)) {
         beginRecovery(SPIN);
       }
@@ -116,7 +134,7 @@ public:
     float steer = 0; // Signed fraction to subtract from the inside wheel. Positive turns left.
     if (frontBlocked) {
       outer = fminf(outer, 170.f);
-      const float direction = openingSamples == 2 ? 1.f : -1.f;
+      const float direction = openLeft ? 1.f : -1.f;
       steer = direction * wall::limit((32.f - front.cm) / 24.f, .25f, 1.f);
       navigationState = direction > 0 ? "TOURNAMENT_FRONT_TURN_LEFT" : "TOURNAMENT_FRONT_TURN_RIGHT";
     } else if (openingSamples == 2) {
@@ -151,12 +169,16 @@ public:
   }
 private:
   enum Recovery { TRACK, SPIN, BACK_OUT } recovery = TRACK;
-  bool contactPending = false;
+  bool contactPending = false, approachOpening = false, escapeLeftOpening = false;
+  bool tryingLeft = false;
+  uint32_t cornerAt = 0;
+  float cornerFrontCm = 0;
   uint32_t contactAt = 0, recoveryAt = 0;
   float reverseLeft = 0, reverseRight = 0;
 
   void beginRecovery(Recovery next) {
     recovery = next;
+    tryingLeft = false;
     recoveryAt = millis();
     reverseLeft = odometry.pose.left;
     reverseRight = odometry.pose.right;
@@ -165,20 +187,33 @@ private:
 
   bool serviceRecovery(bool clear) {
     const uint32_t elapsed = millis() - recoveryAt;
+    const float leftForward = odometry.pose.left - reverseLeft;
+    const float rightBackward = reverseRight - odometry.pose.right;
+    const float spinTravel = fminf(leftForward, rightBackward);
     if (recovery == SPIN) {
-      if (clear) {
+      if (clear && (!escapeLeftOpening || spinTravel >= 15.f)) {
+        escapeLeftOpening = false;
+        openingSamples = 0;
+        approachOpening = false;
         recovery = TRACK;
         return false;
       }
       // Allow for the bridge reversal interval before judging the spin.
-      if (elapsed >= SETTLE_MS + 500) beginRecovery(BACK_OUT);
+      if ((elapsed >= SETTLE_MS + 200 && spinTravel < 5.f) ||
+          elapsed >= SETTLE_MS + 500) beginRecovery(BACK_OUT);
     } else {
       const float retreat = fmaxf(reverseLeft - odometry.pose.left,
                                   reverseRight - odometry.pose.right);
       if (retreat >= 65.f || elapsed >= SETTLE_MS + 650) beginRecovery(SPIN);
     }
-    const int power = settings.power;
-    requestMotor(recovery == SPIN ? power : -power, -power);
+    // Reduce torque on each released wheel independently, including when
+    // its partner is still wedged. Keep both at breakaway torque for backup.
+    const int rolling = settings.power < 120 ? settings.power : 120;
+    if (recovery == SPIN)
+      requestMotor(leftForward >= 5.f ? rolling : settings.power,
+                   rightBackward >= 5.f ? -rolling : -settings.power);
+    else
+      requestMotor(-settings.power, -settings.power);
     navigationState = recovery == SPIN ? "WALL_RECOVERY_SPIN_RIGHT" : "WALL_RECOVERY_REVERSE";
     return true;
   }
