@@ -29,4 +29,4 @@ Each arena pass takes one stationary sweep. The car aligns to the selected beari
 
 The phone radar retains the last completed sweep while the car drives. Orange marks the selected group and a square marks its centre. The readout reports the selected bearing, commanded drive heading and encoder-estimated heading change since the scan. **Scan in place** applies the same selection with the wheels idle.
 
-Arena target selection accepts groups whose middle return is at most 3 m away. Valid echoes out to 4 m remain visible and help identify where nearer surfaces end.
+Arena target selection accepts groups whose middle return is at most 1.5 m away. Valid echoes out to 4 m remain visible and help identify where nearer surfaces end.
