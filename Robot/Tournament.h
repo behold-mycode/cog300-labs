@@ -8,123 +8,213 @@ public:
     *this=Tournament();
     testOnly=wallOnly;
     if(testOnly)stage=WALL_STAGE;
-    floorPath=odometry.pose.path;curveUntil=floorPath+bodyLength();
+    floorAt=millis();floorPath=odometry.pose.path;
     radarAim(0);
     sideSequence=sensorReading(1).sequence;
   }
+  void beginArenaEntry() {
+    testOnly = false;
+    stage = INSIDE;
+    entryTravel = (odometry.pose.left + odometry.pose.right) * .5f;
+    entryHeading = odometry.pose.heading;
+  }
+  bool isWallTest() const{return testOnly;}
   bool atWall(){
-    const auto side=sensorReading(1),front=radarReading();
+    const auto side=leftWallReading(),front=radarReading();
     if(side.status!=RANGE_VALID || side.cm>30){sideCount=0;return false;}
     if(side.sequence!=sideSequence){sideSequence=side.sequence;++sideCount;}
     if(!sideCount)return false;
     if(sideCount<2 && !(front.status==RANGE_VALID && front.cm<=30))return false;
-    stage=WALL_STAGE;floorPath=odometry.pose.path;curveUntil=floorPath+bodyLength();return true;
+    stage=WALL_STAGE;floorAt=millis();floorPath=odometry.pose.path;return true;
   }
-  bool wallStep() {
+  bool wallStep(uint32_t leftQuietMs, uint32_t rightQuietMs) {
     const float path=odometry.pose.path;
     const uint8_t tape=lineMask();
-    if(stage==WALL_STAGE && !testOnly){
-      if(tape)floorPath=path;
-      else if(path-floorPath>=60)exitArmed=true;
+    if(stage==WALL_STAGE && recovery==TRACK && !testOnly && !frontBlocked){
+      if(tape){floorPath=path;floorAt=millis();}
+      else{
+        if(motorLeft<=0 || motorRight<=0)floorAt=millis();
+        const float clearDistance=hardware::CAR.front+hardware::CAR.rear;
+        const float clearTime=1000.f*clearDistance/coursePace()+1000;
+        if(path-floorPath>=clearDistance || millis()-floorAt>=clearTime)exitArmed=true;
+      }
+      // A longitudinal line may hit one IR sensor repeatedly. A cross-stripe
+      // reaches both outside sensors, possibly a little apart on a diagonal.
       if(exitArmed && tape){
-        stage=ENTRY;entryPath=path;entryHeading=odometry.pose.heading;
+        if(!stripeMask || millis()-stripeAt>250){stripeMask=0;stripeAt=millis();}
+        stripeMask|=tape;
+      }
+      if(exitArmed && tape && (stripeMask&5)==5){
+        stage=ENTRY;entryHeading=odometry.pose.heading;
         radarAim(0);stopMotor();
       }
     }
-    if(stage==ENTRY){
-      if(!tape && path-entryPath>=10){stage=INSIDE;entryPath=path;}
-    }
+    if(stage==ENTRY && !tape) beginArenaEntry();
     if(stage==ENTRY || stage==INSIDE){
-      auto front=radarReading();
-      // The front IR array clears first. Move a chassis length in so the
-      // doorway is behind the scanner, unless an object is already close.
-      if(stage==INSIDE && (path-entryPath>=230 || tape ||
-          (front.status==RANGE_VALID && front.cm<=18))){stopMotor();return true;}
+      const float travel = (odometry.pose.left + odometry.pose.right) * .5f;
+      if(stage==INSIDE && travel-entryTravel >= 600.f){stopMotor();return true;}
       float correction=wall::limit((entryHeading-odometry.pose.heading)*80,-30,30);
-      driveWall(120-correction,120+correction);
+      driveArenaWheels(120-correction,120+correction);
       navigationState=stage==INSIDE?"TOURNAMENT_ENTERING_ARENA":"TOURNAMENT_CROSSING_STRIPE";return false;
     }
-    // A missed echo is common at an opening. Keep driving while the next
-    // reading arrives; a positive close front echo takes priority.
-    auto left=sensorReading(1),front=radarReading();
-    if(left.status==RANGE_VALID && left.sequence!=lastSideSequence){
-      const float travel=path-lastSidePath;
-      if(left.cm<=trackingRangeCm && leftCm<=trackingRangeCm && lastSideSequence && millis()-leftAt<350){
-        // Project the range trend from the middle sensor towards the nose.
-        const float dt=(left.sampledMs-leftAt)*.001f;
-        const float baseline=travel>=8?travel:fmaxf(8,wallPace()*dt);
-        const float slope=wall::limit((left.cm-leftCm)*10/baseline,-.8f,.8f);
-        sideSlope=.5f*(sideSlope+slope);
-        const float yaw=maze::wrap(odometry.pose.heading-lastSideHeading);
-        if(fabsf(sideSlope)>.12f || fabsf(left.cm-targetRangeCm())>3 || fabsf(yaw)>.001f*travel)
-          curveUntil=path+bodyLength();
-      }else sideSlope=0;
-      leftCm=left.cm;leftAt=left.sampledMs;lastSidePath=path;lastSideHeading=odometry.pose.heading;lastSideSequence=left.sequence;
-    }else if(millis()-leftAt>=350)leftCm=400;
-    const auto& body=hardware::CAR;
-    const float sweptRadius=hypotf(fmaxf(body.front,body.rear),body.halfWidth);
-    if(front.status==RANGE_VALID){frontCm=front.cm;frontAt=front.sampledMs;}
-    else if(front.status==RANGE_NO_RETURN || millis()-frontAt>4*sonarInterval())frontCm=400;
-    const float lookAhead=17.f+.001f*coursePace()*sonarInterval()*2/10;
-    if(leftCm<=trackingRangeCm){
-      sawLeftWall=true;opening=false;lastWallOffset=body.sideSonarY+10*leftCm;
-    }else if(!opening){
-      opening=true;openingPath=path;
-      // A side reading disappears when the sensor passes the tip. Carry the
-      // tail clear and leave space for the front corner's swept circle.
-      const float turnSpace=sqrtf(fmaxf(0,sweptRadius*sweptRadius-lastWallOffset*lastWallOffset));
-      tipTravel=body.sideSonarX+fmaxf(body.rear,turnSpace)+25;
+    const auto front = frontWallReading();
+    const auto left = leftWallReading();
+    const float targetCm = wallDistanceCm;
+    constexpr float openingCm = 24.f;
+    if (left.status != RANGE_VALID) {
+      openingSamples = 0;
+      sideRate = 0;
+      leftAt = 0;
+    } else if (left.sequence != lastSideSequence) {
+      const uint32_t dt = left.sampledMs-leftAt;
+      sideRate = leftAt && dt && dt < STALE_MS ?
+          wall::limit(1000.f*(left.cm-lastLeft)/dt, -30.f, 30.f) : 0.f;
+      if (dt >= STALE_MS) openingSamples = 0;
+      if (left.cm < openingCm) openingSamples = 0;
+      else if (openingSamples < 2) ++openingSamples;
+      lastSideSequence = left.sequence;
+      leftAt = left.sampledMs;
+      lastLeft = left.cm;
     }
-    if(!blocked && frontCm<lookAhead){
-      const float beyondTip=fmaxf(0,path-openingPath-body.sideSonarX);
-      const bool pivotClear=!sawLeftWall || hypotf(lastWallOffset,beyondTip)>=sweptRadius+15;
-      turnLeft=opening && pivotClear;
+    // A long side echo first seen while facing an obstruction may be
+    // looking past a corner. A left opening needs evidence on the approach.
+    if (front.status == RANGE_VALID && front.cm >= 28.f)
+      approachOpening = openingSamples == 2;
+    if (!openingSamples) approachOpening = false;
+    const bool openLeft = approachOpening && openingSamples == 2;
+    frontBlocked = front.status != RANGE_VALID || front.cm < 28.f;
+    const bool uncertainSide = left.status != RANGE_VALID ||
+                               (left.cm >= openingCm && openingSamples < 2);
+    const bool lostCloseWall = left.status != RANGE_VALID && lastSideSequence && lastLeft <= 5.f;
+    const bool closeRightTurn = (left.status == RANGE_VALID && left.cm < 8.f) ||
+        (front.status == RANGE_VALID && front.cm < 28.f && !uncertainSide && !openLeft);
+    if (recovery == TRACK) {
+      // A stalled wheel can also spin or slip and keep reporting edges.
+      // A persistent near-contact echo supplies independent evidence.
+      const bool nearContact = (left.status == RANGE_VALID && left.cm <= 3.f) ||
+                               (closeRightTurn && front.status == RANGE_VALID && front.cm <= 8.f);
+      if (!contactPending) contactAt = millis();
+      contactPending = nearContact || (contactPending && lostCloseWall);
+      const bool cornerLeft = openLeft && front.status == RANGE_VALID && frontBlocked;
+      if (!tryingLeft || (cornerLeft && front.cm >= cornerFrontCm + 3.f)) {
+        cornerAt = millis();
+        cornerFrontCm = front.cm;
+      }
+      tryingLeft = cornerLeft;
+      // Wheel ticks can continue while the tyres slip against the wall.
+      // Give a left turn time to open up the measured clearance ahead.
+      if ((openLeft && motorRight > 0 && rightQuietMs >= 350) ||
+          (cornerLeft && millis() - cornerAt >= 600)) {
+        beginRecovery(BACK_OUT);
+        escapeLeftOpening = true;
+      } else if ((closeRightTurn && motorLeft > 0 && leftQuietMs >= 500) ||
+          (contactPending && millis() - contactAt >= 800)) {
+        beginRecovery(SPIN);
+      }
     }
-    blocked=frontCm<(blocked?lookAhead+7:lookAhead);
-    if(blocked){
-      // At a T with an open left branch, take it even if the nose
-      // has reached the far wall. Latch direction through the pivot.
-      const float speed=turnLeft?95.f:-95.f;
-      driveWall(-speed,speed);
-      navigationState=turnLeft?"TOURNAMENT_FRONT_TURN_LEFT":"TOURNAMENT_FRONT_TURN_RIGHT";
-    }else if(opening && sawLeftWall &&
-        path-openingPath<tipTravel){
-      // The sonar passes the tip before the axle. Carry the axle alongside
-      // the tip before wrapping the chassis around it.
-      driveWall(140,140);navigationState="TOURNAMENT_PASS_WALL_TIP";
-    }else if(leftCm>trackingRangeCm){
-      // Keep curving until the left face is visible again, including hairpins.
-      driveWall(45,145);navigationState="TOURNAMENT_REACQUIRE_LEFT";
-    }else{
-      float noseRange=leftCm+sideSlope*(body.front-body.sideSonarX+wallPace()*sonarInterval()*.002f)/10;
-      float steer=wall::limit((noseRange-targetRangeCm())*4,-95,95);
-      driveWall(140-steer,140+steer);navigationState="TOURNAMENT_LEFT_WALL";
+    if (recovery != TRACK) {
+      const bool clear = front.status == RANGE_VALID && front.cm >= 28.f &&
+                         left.status == RANGE_VALID && left.cm >= 8.f;
+      if (serviceRecovery(clear)) return false;
     }
+    if (front.status != RANGE_VALID || lostCloseWall || (frontBlocked && uncertainSide)) {
+      driveArenaWheels(0, 0);
+      navigationState = "TOURNAMENT_WAIT_CLEARANCE";
+      return false;
+    }
+
+    float outer = coursePace();
+    float steer = 0; // Signed fraction to subtract from the inside wheel. Positive turns left.
+    if (frontBlocked) {
+      outer = fminf(outer, 170.f);
+      const float direction = openLeft ? 1.f : -1.f;
+      steer = direction * wall::limit((32.f - front.cm) / 24.f, .25f, 1.f);
+      navigationState = direction > 0 ? "TOURNAMENT_FRONT_TURN_LEFT" : "TOURNAMENT_FRONT_TURN_RIGHT";
+    } else if (openingSamples == 2) {
+      outer = fminf(outer, 142.f);
+      // Corner steering is referenced to the opening threshold.
+      steer = wall::limit(.448f + (left.cm - openingCm) * .032f, .35f, 1.f);
+      navigationState = "TOURNAMENT_STEER_LEFT";
+    } else {
+      if (left.status == RANGE_VALID) {
+        steer = wall::limit(.021f * (fminf(left.cm, openingCm) - targetCm) + .014f * sideRate, -.48f, .30f);
+      }
+      if (uncertainSide) outer = fminf(outer, 220.f);
+      navigationState = steer > 0 ? "TOURNAMENT_STEER_LEFT" :
+                        steer < 0 ? "TOURNAMENT_STEER_RIGHT" : "TOURNAMENT_LEFT_WALL";
+    }
+    // The transducer sits 15 mm inside the chassis. Tighten the turn
+    // as body clearance shrinks, even when the front sonar sees past the wall.
+    if (left.status == RANGE_VALID && left.cm < 8.f) {
+      steer = fminf(steer, -wall::limit((8.f - left.cm) / 5.f, 0.f, 1.f));
+      if (!frontBlocked) navigationState = "TOURNAMENT_STEER_RIGHT";
+      outer = fminf(outer, 220.f);
+    }
+    // A confirmed tight corner can pivot on a stopped wheel. Ordinary
+    // corrections always keep both wheels in the rolling range.
+    const bool pivot = fabsf(steer) >= .99f || (openingSamples == 2 && steer >= .6f);
+    const float inside = pivot ? 0.f : outer * (1.f - fabsf(steer));
+    const float units = 140.f / coursePace();
+    driveArenaWheels((steer > 0 ? inside : outer) * units,
+                     (steer > 0 ? outer : inside) * units, outer < coursePace());
     return false;
   }
 private:
-  uint32_t sideSequence=0,leftAt=0,frontAt=0;
+  enum Recovery { TRACK, SPIN, BACK_OUT } recovery = TRACK;
+  bool contactPending = false, approachOpening = false, escapeLeftOpening = false;
+  bool tryingLeft = false;
+  uint32_t cornerAt = 0;
+  float cornerFrontCm = 0;
+  uint32_t contactAt = 0, recoveryAt = 0;
+  float reverseLeft = 0, reverseRight = 0;
+
+  void beginRecovery(Recovery next) {
+    recovery = next;
+    tryingLeft = false;
+    recoveryAt = millis();
+    reverseLeft = odometry.pose.left;
+    reverseRight = odometry.pose.right;
+    contactPending = false;
+  }
+
+  bool serviceRecovery(bool clear) {
+    const uint32_t elapsed = millis() - recoveryAt;
+    const float leftForward = odometry.pose.left - reverseLeft;
+    const float rightBackward = reverseRight - odometry.pose.right;
+    const float spinTravel = fminf(leftForward, rightBackward);
+    if (recovery == SPIN) {
+      if (clear && (!escapeLeftOpening || spinTravel >= 15.f)) {
+        escapeLeftOpening = false;
+        openingSamples = 0;
+        approachOpening = false;
+        recovery = TRACK;
+        return false;
+      }
+      // Allow for the bridge reversal interval before judging the spin.
+      if ((elapsed >= SETTLE_MS + 200 && spinTravel < 5.f) ||
+          elapsed >= SETTLE_MS + 500) beginRecovery(BACK_OUT);
+    } else {
+      const float retreat = fmaxf(reverseLeft - odometry.pose.left,
+                                  reverseRight - odometry.pose.right);
+      if (retreat >= 65.f || elapsed >= SETTLE_MS + 650) beginRecovery(SPIN);
+    }
+    // Reduce torque on each released wheel independently, including when
+    // its partner is still wedged. Keep both at breakaway torque for backup.
+    const int rolling = settings.power < 120 ? settings.power : 120;
+    if (recovery == SPIN)
+      requestMotor(leftForward >= 5.f ? rolling : settings.power,
+                   rightBackward >= 5.f ? -rolling : -settings.power);
+    else
+      requestMotor(-settings.power, -settings.power);
+    navigationState = recovery == SPIN ? "WALL_RECOVERY_SPIN_RIGHT" : "WALL_RECOVERY_REVERSE";
+    return true;
+  }
+  int openingSamples = 0;
+  float lastLeft = 10, sideRate = 0;
+  bool testOnly=false,exitArmed=false,frontBlocked=false;
+  uint32_t floorAt=0,sideSequence=0,leftAt=0,lastSideSequence=0;
   unsigned sideCount=0;
-  float frontCm=400,leftCm=400,floorPath=0,entryPath=0,entryHeading=0;
-  // Limit yaw per side-sonar update; scale both wheels together so the
-  // clearance arc keeps its radius. Straight corridors retain full pace.
-  // A visible wall can be recovered beyond the 30 cm entrance threshold.
-  static constexpr float trackingRangeCm=40;
-  static float targetRangeCm(){
-    return 15.f+(hardware::CAR.halfWidth-hardware::CAR.sideSonarY)/10.f;
-  }
-  static float bodyLength(){return hardware::CAR.front+hardware::CAR.rear;}
-  float wallPace()const{
-    return odometry.pose.path<curveUntil || opening || blocked?fminf(230,coursePace()):coursePace();
-  }
-  void driveWall(float left,float right){
-    const float yaw=fabsf(right-left)*coursePace()/(140.f*hardware::CAR.track);
-    float scale=yaw>1.45f?1.45f/yaw:1.f;
-    scale=fminf(scale,wallPace()/coursePace());
-    driveArenaWheels(left*scale,right*scale,scale<1);
-  }
-  bool testOnly=false;
-  bool exitArmed=false,blocked=false,turnLeft=false,sawLeftWall=false,opening=false;
-  float curveUntil=0,openingPath=0,tipTravel=0,lastWallOffset=0,sideSlope=0,lastSidePath=0,lastSideHeading=0;
-  uint32_t lastSideSequence=0;
+  uint8_t stripeMask=0;
+  uint32_t stripeAt=0;
+  float floorPath=0,entryTravel=0,entryHeading=0;
 };

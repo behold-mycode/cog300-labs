@@ -45,11 +45,27 @@ constexpr int paceAddress=2048;
 static_assert(sizeof(persistent::Record<Calibration>)<paceAddress,"Pace overlaps calibration");
 struct PaceRecord {uint32_t tag;uint16_t pace,check;};
 }
-int savedLinePace(){
- PaceRecord r{};EEPROM.get(paceAddress,r);
+int wallDistanceCm=10;
+int savedWallDistanceCm(){
+ PaceRecord r{};
+ EEPROM.get(paceAddress+3*sizeof(r),r);
+ if(r.tag==0x57414C4C && uint16_t(~r.pace)==r.check &&
+    r.pace>=WALL_DISTANCE_MIN_CM && r.pace<=WALL_DISTANCE_MAX_CM)return r.pace;
+ return 10;
+}
+void setWallDistanceCm(int cm){
+ wallDistanceCm=cm;
+ if(savedWallDistanceCm()==cm)return;
+ PaceRecord r{0x57414C4C,uint16_t(cm),uint16_t(~cm)};
+ EEPROM.put(paceAddress+3*sizeof(r),r);
+}
+int savedLinePace(unsigned slot){
+ if(slot>2)return 0;
+ PaceRecord r{};EEPROM.get(paceAddress+slot*sizeof(r),r);
  return r.tag==0x50414345 && uint16_t(~r.pace)==r.check && r.pace>=30 && r.pace<=601?r.pace:0;
 }
-void saveLinePace(int pace){
- if(savedLinePace()==pace)return;
- PaceRecord r{0x50414345,uint16_t(pace),uint16_t(~pace)};EEPROM.put(paceAddress,r);
+void saveLinePace(int pace){saveModePace(0,pace);}
+void saveModePace(unsigned slot,int pace){
+ if(slot>2 || savedLinePace(slot)==pace)return;
+ PaceRecord r{0x50414345,uint16_t(pace),uint16_t(~pace)};EEPROM.put(paceAddress+slot*sizeof(r),r);
 }

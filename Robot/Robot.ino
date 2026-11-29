@@ -14,6 +14,14 @@ void setup() {
   #endif
   int pace=savedLinePace();
   if(pace==601)configureFullLinePower(false);else if(pace)configureCoursePace(pace,false);
+  wallDistanceCm=savedWallDistanceCm();
+  wallSpeed=savedLinePace(1);
+  arenaSpeed=savedLinePace(2);
+  if(!wallSpeed)wallSpeed=pace?pace:coursePace();
+  if(wallSpeed<WALL_MIN_PACE)wallSpeed=WALL_MIN_PACE;
+  if(!arenaSpeed)arenaSpeed=pace?pace:coursePace();
+  // Migrate the old shared setting once, before a later line-only edit.
+  saveModePace(1,wallSpeed);saveModePace(2,arenaSpeed);
   if(ROBOT_LINE_ONLY){
     lineTapeLevel=0; // Installed sensors: LOW tape, HIGH floor.
     armBatteryLine();

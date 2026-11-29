@@ -25,7 +25,7 @@ bool apReady=false,pending=false;
 int serverSocket=-1,clientSocket=-1;
 uint32_t started=0,clientSince=0,nextPoll=0,wifiMaxUs=0;
 char transmit[320]{};size_t txSize=0,txOffset=0;
-char responseHeader[240]{},statusBody[1050]{};
+char responseHeader[240]{},statusBody[1320]{};
 const char* responseBody=nullptr;
 size_t responseOffset=0,headerSize=0,bodySize=0,sendingSize=0;
 
@@ -80,9 +80,9 @@ void beginOperation(Operation op,int amount=0){
 void status(bool ok,uint32_t returnedToken){
  char line[420];lineWirelessStatus(line,sizeof(line));
  const auto& pose=odometry.pose;
- snprintf(statusBody,sizeof(statusBody),"{\"ok\":%s,\"token\":%lu,\"owner\":\"%s\",\"state\":\"%s\",\"mode\":\"%s\",\"ir\":%u,\"pwm\":[%d,%d],\"radioMaxUs\":%lu,\"ms\":%lu,\"poseEpoch\":%lu,\"poseReady\":%s,\"pose\":[%.1f,%.1f,%.4f],%s}",
+ snprintf(statusBody,sizeof(statusBody),"{\"ok\":%s,\"token\":%lu,\"owner\":\"%s\",\"state\":\"%s\",\"mode\":\"%s\",\"run\":\"%s\",\"lastExit\":\"%s\",\"cm\":[%.1f,%.1f],\"ir\":%u,\"pwm\":[%d,%d],\"radioMaxUs\":%lu,\"ms\":%lu,\"poseEpoch\":%lu,\"poseReady\":%s,\"pose\":[%.1f,%.1f,%.4f],%s}",
   ok?"true":"false",(unsigned long)returnedToken,controlSession?"USB":wirelessControlToken()?"Wi-Fi":"none",
-  navigationState,modeName(),lineMask(),motorLeft,motorRight,(unsigned long)wifiMaxUs,
+  navigationState,modeName(),runName(),lastRunExit,sensorDistanceCm(1),sensorDistanceCm(0),lineMask(),motorLeft,motorRight,(unsigned long)wifiMaxUs,
   (unsigned long)millis(),(unsigned long)odometryEpoch,
   encodersEnabled()&&odometry.configured&&odometry.sampled?"true":"false",
   pose.x,pose.y,pose.heading,line);
@@ -186,18 +186,12 @@ void step(){
 void setupWireless(){
  if(strlen(ROBOT_WIFI_PASSWORD)<8||strlen(ROBOT_WIFI_PASSWORD)>63){Serial.println(F("WIFI_DISABLED configure WirelessSecrets.h"));return;}
  retryEnabled=true;
- WiFi.config(IPAddress(192,168,4,1));
- if(WiFi.beginAP(ROBOT_WIFI_SSID,ROBOT_WIFI_PASSWORD)!=WL_AP_LISTENING){Serial.println(F("WIFI_AP_RETRY"));scheduleRestart();return;}
- std::string result;
- if(!modem.write("+BEGINSERVER:",result,"AT+BEGINSERVER=80\r\n")){Serial.println(F("WIFI_SERVER_FAILED"));scheduleRestart();return;}
- serverSocket=atoi(result.c_str());apReady=serverSocket>=0;
- if(!apReady){scheduleRestart();return;}
- nextPoll=millis();
- Serial.println(F("WIFI_READY http://192.168.4.1"));
+ Serial2.begin(115200);
+ nextRestart=millis(); // Drive AP startup from loop(), like radio recovery.
 }
 void serviceWireless(){uint32_t start=micros();step();uint32_t elapsed=micros()-start;if(elapsed>wifiMaxUs)wifiMaxUs=elapsed;}
 void reportWireless(){
- Serial.print(apReady?F("WIFI_READY http://192.168.4.1 build=tournament-course-v5 max_service_us="):F("WIFI_DISABLED max_service_us="));Serial.print(wifiMaxUs);
+ Serial.print(apReady?F("WIFI_READY http://192.168.4.1"):F("WIFI_OFFLINE"));Serial.print(F(" build=tournament-course-v20 max_service_us="));Serial.print(wifiMaxUs);
  Serial.print(F(" radio_restarts="));Serial.println(radioRestartAttempts);
 }
 void suspendWireless(){} // Runtime transport remains incremental in every mode.

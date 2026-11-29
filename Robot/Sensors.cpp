@@ -37,7 +37,7 @@ static uint32_t aimChangedMs = 0, settleMs = 0;
 
 static int centrePulse = RADAR_CENTER_US;
 static int leftPulse = RADAR_CENTER_US + RADAR_LEFT_SIGN * RADAR_ENDPOINT_OFFSET_US;
-static int rightPulse = RADAR_CENTER_US - RADAR_LEFT_SIGN * RADAR_ENDPOINT_OFFSET_US;
+static int rightPulse = RADAR_CENTER_US - RADAR_LEFT_SIGN * RADAR_RIGHT_OFFSET_US;
 
 bool radarServoCalibration(int rightUs,int centreUs,int leftUs){
   int rightDelta=rightUs-centreUs,leftDelta=leftUs-centreUs;
@@ -188,6 +188,20 @@ SensorReading sensorReading(uint8_t sensor) {
   }
   return acquiredReading(sensor);
 }
+
+static SensorReading wallRange(uint8_t sensor) {
+  auto reading = sensorReading(sensor);
+  const auto width = samples[sensor].echoUs;
+  if (reading.sequence && reading.status == RANGE_INVALID && width > 0 && width < 116) {
+    // Use a short completed pulse as a proximity cue for wall control only.
+    reading.status = RANGE_VALID;
+    reading.cm = 2;
+  }
+  return reading;
+}
+
+SensorReading leftWallReading(){return wallRange(1);}
+SensorReading frontWallReading(){return wallRange(0);}
 
 float sensorDistanceCm(uint8_t sensor) { return sensorReading(sensor).cm; }
 

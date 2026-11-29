@@ -16,3 +16,13 @@ To enable the phone GUI, first copy [Robot/WirelessSecrets.example.h](Robot/Wire
 The [Robot folder](Robot/) contains the firmware. Start with [HardwareProfile.h](Robot/HardwareProfile.h) for the hardware configuration. Edit [WirelessPage.h](Robot/WirelessPage.h) to change the phone GUI, run `python3 build_wifi_page.py` from the repository root, and upload the sketch again.
 
 The [controller folder](controller/) contains the USB GUI and serial connection code. Run `python3 controller/controller.py --demo` to try GUI changes without connecting the car.
+
+## Tournament wall recovery
+
+**Test wall following** uses the fixed left sonar to track a 10 cm gap by default. In Driving controls, release the **Wall distance** slider to apply a target from 8 to 20 cm. The board saves the value across restarts. With a clear front and a measured wall, gentle corrections keep the outside wheel at the selected wall pace and trim the inside wheel. Below 8 cm the car tightens its right turn. At 3 cm the right wheel stops. If the powered left wheel stalls during a right correction, or near-contact readings persist, the car spins right with the wheels powered in opposite directions. A left opening must be visible while the front is clear for it to justify a left turn when the front closes. A left turn backs out if the outside wheel stalls or if front clearance fails to improve by 3 cm in 600 ms. Each spin wheel drops to PWM 120 after its first 5 mm of reported travel. If either wheel fails to move within 450 ms, or clearance has not returned after 750 ms, both wheels reverse until either wheel travels 65 mm or 900 ms elapse. The car then retries the spin. The phone displays `WALL_RECOVERY_SPIN_RIGHT` or `WALL_RECOVERY_REVERSE` during these maneuvers.
+
+The powered-wheel starting floors are 79 mm/s and PWM 61, subject to the configured power limit. Physical breakaway torque and clearance on the course still need testing.
+
+In a tournament run the car drives forward 60 cm from the trailing edge of the exit stripe before its first arena scan. **Test tournament arena** measures the same entry distance from its starting position. The firmware uses average forward wheel travel from the encoders.
+
+Arena search takes three stationary scans, with up to 20 cm of encoder-measured forward travel between views. A centred return within 12 cm starts the next scan early. Tape interrupts the search, backs the car off the boundary, and turns it inward before it starts a fresh three-view search. The trial right servo endpoint is 900 µs, with centre at 1500 µs and left at 2000 µs. Check the physical sweep on the mounted bracket.
