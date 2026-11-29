@@ -3,7 +3,7 @@
 
 class Tournament {
 public:
-  enum Stage { LINE_STAGE, WALL_STAGE, ENTRY, INSIDE } stage=LINE_STAGE;
+  enum Stage { LINE_STAGE, WALL_STAGE, ENTRY, ENTRY_TURN, INSIDE } stage=LINE_STAGE;
   void begin(bool wallOnly){
     *this=Tournament();
     testOnly=wallOnly;
@@ -14,9 +14,8 @@ public:
   }
   void beginArenaEntry() {
     testOnly = false;
-    stage = INSIDE;
-    entryTravel = (odometry.pose.left + odometry.pose.right) * .5f;
-    entryHeading = odometry.pose.heading;
+    stage = ENTRY_TURN;
+    entryHeading = odometry.pose.heading + maze::PI_F / 6.f;
   }
   bool isWallTest() const{return testOnly;}
   bool atWall(){
@@ -50,10 +49,21 @@ public:
       }
     }
     if(stage==ENTRY && !tape) beginArenaEntry();
+    if(stage==ENTRY_TURN){
+      const float error = maze::wrap(entryHeading-odometry.pose.heading);
+      if(error > 3.f*maze::PI_F/180.f){
+        // Slow the final part of the pivot, then hold the requested heading.
+        const float turn = wall::limit(error*200.f,55.f,95.f) * 140.f/coursePace();
+        driveArenaWheels(-turn,turn,true);
+        navigationState="TOURNAMENT_ARENA_ENTRY_LEFT";return false;
+      }
+      stage=INSIDE;
+      entryTravel=(odometry.pose.left+odometry.pose.right)*.5f;
+    }
     if(stage==ENTRY || stage==INSIDE){
       const float travel = (odometry.pose.left + odometry.pose.right) * .5f;
-      if(stage==INSIDE && travel-entryTravel >= 600.f){stopMotor();return true;}
-      float correction=wall::limit((entryHeading-odometry.pose.heading)*80,-30,30);
+      if(stage==INSIDE && travel-entryTravel >= 800.f){stopMotor();return true;}
+      float correction=wall::limit(maze::wrap(entryHeading-odometry.pose.heading)*80,-30,30);
       driveArenaWheels(120-correction,120+correction);
       navigationState=stage==INSIDE?"TOURNAMENT_ENTERING_ARENA":"TOURNAMENT_CROSSING_STRIPE";return false;
     }

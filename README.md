@@ -23,6 +23,6 @@ The [controller folder](controller/) contains the USB GUI and serial connection 
 
 The powered-wheel starting floors are 79 mm/s and PWM 61, subject to the configured power limit. Physical breakaway torque and clearance on the course still need testing.
 
-In a tournament run the car drives forward 60 cm from the trailing edge of the exit stripe before its first arena scan. **Test tournament arena** measures the same entry distance from its starting position. The firmware uses average forward wheel travel from the encoders.
+After the exit stripe clears, the car turns left approximately 30° using its encoders. It then drives 80 cm toward the centre of the arena, measured from the end of the turn. **Test tournament arena** starts at the same left turn.
 
-Arena search takes three stationary scans, with up to 20 cm of encoder-measured forward travel between views. A centred return within 12 cm starts the next scan early. Tape interrupts the search, backs the car off the boundary, and turns it inward before it starts a fresh three-view search. The trial right servo endpoint is 900 µs, with centre at 1500 µs and left at 2000 µs. Check the physical sweep on the mounted bracket.
+Each arena pass takes one stationary sweep. The car aligns to the selected bearing or proceeds straight when the sweep shows no candidate. A fresh centred reading within 12 cm turns the car aside within the same pass. Tape triggers a retreat and an inward turn before the next pass. The trial right servo endpoint is 900 µs, with centre at 1500 µs and left at 2000 µs. Check the physical sweep on the mounted bracket.

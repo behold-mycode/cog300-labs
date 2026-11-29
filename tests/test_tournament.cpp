@@ -59,10 +59,13 @@ static void checkWall(bool left){
   serviceAt(path+=4,7,70,12);
   assert(tournament.stage==Tournament::ENTRY);
   serviceAt(path+=14,7,70,12);serviceAt(path+=10,0,70,12);
+  assert(tournament.stage==Tournament::ENTRY_TURN && wantedLeft<0 && wantedRight>0);
+  odometry.pose.heading+=maze::PI_F/6;
+  serviceAt(path,0,70,12);
   assert(tournament.stage==Tournament::INSIDE);
   serviceAt(path+=5,1,15,12);
   assert(mode==TOURNAMENT && wantedLeft>0 && wantedRight>0);
-  serviceAt(path+=594,0,15,12);assert(mode==TOURNAMENT);
+  serviceAt(path+=794,0,15,12);assert(mode==TOURNAMENT);
   serviceAt(path+=1,0,40,12);
   assert(mode==ARENA_SEARCH && search.state==arena::Search::SCAN);
 }
@@ -119,9 +122,11 @@ int main(){
   char arenaOnly[]="TOURNAMENT ARENA";
   assert(processWirelessCommand(arenaOnly,wirelessControlToken()));
   const float start=(odometry.pose.left+odometry.pose.right)*.5f;
-  serviceAt(start,0,17,90);assert(mode==TOURNAMENT && wantedLeft>0 && wantedRight>0);
-  serviceAt(start+599,1,17,90);assert(mode==TOURNAMENT);
-  serviceAt(start+600,0,100,90);assert(mode==ARENA_SEARCH);
+  serviceAt(start,0,17,90);assert(mode==TOURNAMENT && wantedLeft<0 && wantedRight>0);
+  odometry.pose.heading+=maze::PI_F/6;
+  serviceAt(start,0,17,90);assert(wantedLeft>0 && wantedRight>0);
+  serviceAt(start+799,1,17,90);assert(mode==TOURNAMENT);
+  serviceAt(start+800,0,100,90);assert(mode==ARENA_SEARCH);
   // An edge interrupts even the first sweep and starts boundary recovery.
   serviceAt(1300,4,60,90);assert(search.state==arena::Search::EDGE_BRAKE);
   serviceAt(1300,4,60,90);serviceAt(1300,4,60,90);
@@ -129,31 +134,21 @@ int main(){
   serviceAt(1420,0,60,90);assert(search.state==arena::Search::TURN_INWARD);
   odometry.pose.heading-=2.7f;serviceAt(1420,0,60,90);
   assert(mode==ARENA_SEARCH && search.state==arena::Search::SCAN && !motorDemandActive());
-  // Finish a new three-view search after the boundary turn.
+  // One sweep with an 80 cm foreground object must commit immediately.
   backing=false;odometry.pose.heading=0;serviceAt(0,0,80,90);
-  for(int path=0;path<=400;path+=200){
-    scanScene(path,true);
-    if(path==400)break;
-    assert(search.state==arena::Search::ADVANCE_TO_SCAN);
-    serviceAt(path+20,0,80,90);assert(wantedLeft>0 && wantedRight>0);
-    serviceAt(path+199,0,80,90);assert(search.state==arena::Search::ADVANCE_TO_SCAN);
-    serviceAt(path+200,0,80,90);assert(search.state==arena::Search::SCAN);
+  scanScene(0,true);
+  assert(search.state==arena::Search::DRIVE && plotLock[1]>0 && plotLock[1]<1000);
+  for(int path=5;path<=800;path+=5){
+    serviceAt(path,0,50,90);
+    assert(search.state==arena::Search::DRIVE && wantedLeft>0 && wantedRight>0);
   }
-  assert(search.state==arena::Search::DRIVE);
-  for(int path=5;path<=840 && search.state!=arena::Search::FINISH_BACKUP;path+=5)
-    {
-      serviceAt(path,0,std::max(2,(800-path)/10),90);
-      if(search.state==arena::Search::NEAR_CHECK){
-        assert(!motorDemandActive());
-        serviceNavigation();
-        assert(search.state==arena::Search::NEAR_CHECK && !motorDemandActive());
-      }
-    }
-  assert(mode==ARENA_SEARCH && search.state==arena::Search::FINISH_BACKUP);
-  backing=true;
-  serviceAt(800,0,8,90);assert(wantedLeft<0 && wantedRight<0);
-  odometry.pose.left-=81;odometry.pose.right-=81;
-  serviceAt(800,0,20,90);serviceAt(800,0,20,90);assert(search.state==arena::Search::FINISH_SPIN && wantedLeft<0 && wantedRight>0);
-  serviceAt(800,4,20,90);assert(mode==ARENA_SEARCH && search.state==arena::Search::EDGE_BRAKE && !motorDemandActive());
+  serviceAt(805,0,10,90);assert(search.state==arena::Search::ALIGN);
+  odometry.pose.heading-=maze::PI_F/4;
+  serviceAt(805,0,70,90);assert(search.state==arena::Search::DRIVE);
+  serviceAt(810,4,20,90);assert(search.state==arena::Search::EDGE_BRAKE);
+  assert(startArenaSearch());
+  for(int n=0;n<240 && search.state==arena::Search::SCAN;++n)serviceAt(0,0,150,90);
+  assert(search.state==arena::Search::DRIVE && !plotLock[1]);
+  serviceAt(5,0,150,90);assert(wantedLeft>0 && wantedRight>0);
   stopRobot();assert(mode==MANUAL && !motorDemandActive());
 }

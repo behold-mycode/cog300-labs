@@ -8,11 +8,11 @@ void radarLock(int degrees,int mm,int width);
 namespace arena {
 class Search {
  public:
-  enum State { IDLE, SCAN, TURN_INWARD, ALIGN, DRIVE, EDGE_BRAKE, EDGE_RETRACE, ADVANCE_TO_SCAN, NEAR_CHECK, FINISH_BACKUP, FINISH_SPIN, FINISH_HOLD } state=IDLE;
+  enum State { IDLE, SCAN, TURN_INWARD, ALIGN, DRIVE, EDGE_BRAKE, EDGE_RETRACE } state=IDLE;
   const char* reason="OBJECT_IDLE";
   void stop(){state=IDLE;radarAim(0);}
   void begin(const wall::Input& i){
-    best=Candidate();sweeps=0;lastSequence=0;startSweep(i);
+    lastSequence=0;startSweep(i);
   }
   static bool adjacent(int a,int b,int spacing){
     if(a<=0||b<=0)return false;
@@ -28,24 +28,6 @@ class Search {
       motionAt=i.now;radarAim(0);return {};
     }
     if(state==SCAN){sample(c,i,r);return {};}
-    if(state==ADVANCE_TO_SCAN){
-      const float forward=(i.pose.left-motionPose.left+i.pose.right-motionPose.right)*.5f;
-      if(forward>=200 || (r.status==RANGE_VALID && r.cm<=12)){
-        startSweep(i);return {};
-      }
-      const float correction=wall::limit(maze::wrap(targetHeading-i.pose.heading)*130,-40,40);
-      return {110-correction,110+correction};
-    }
-    if(state==FINISH_BACKUP || state==FINISH_SPIN || state==FINISH_HOLD){
-      if(state==FINISH_HOLD)return {};
-      if(state==FINISH_BACKUP){
-        const float backed=((motionPose.left-i.pose.left)+(motionPose.right-i.pose.right))*.5f;
-        if(backed>=80){state=FINISH_SPIN;reason="OBJECT_FINISH_SPIN";}
-        else if(i.now-motionAt>=2500){state=FINISH_HOLD;reason="OBJECT_BACKUP_TIMEOUT";return {};}
-        else return {-75,-75};
-      }
-      return {-75,75};
-    }
     if(state==EDGE_BRAKE || state==EDGE_RETRACE){
       if(state==EDGE_BRAKE){
         if(i.now-motionAt<200)return {};
@@ -72,39 +54,30 @@ class Search {
         return {-speed,speed};
       }
     }
-    // The centred sonar can establish proximity, not physical contact.
-    // Coast on the first close echo and confirm with a distinct forward ping.
-    const bool fresh=r.status==RANGE_VALID && r.sequence && r.sequence!=lastSequence &&
-                     i.now-r.sampledMs<350 && r.cm>0 && isfinite(r.cm);
-    if(fresh){
+    // A close obstruction gets a new travel heading within this same pass.
+    // Only the tape recovery can start another sweep.
+    if(r.status==RANGE_VALID && r.sequence!=lastSequence && i.now-r.sampledMs<350 &&
+       r.cm>0 && r.cm<=12){
       lastSequence=r.sequence;
-      if(r.cm<=12){
-        if(state==NEAR_CHECK && r.sampledMs-motionAt<350){
-          state=FINISH_BACKUP;reason="OBJECT_FINISH_BACKUP";motionPose=i.pose;motionAt=i.now;
-        }else{
-          state=NEAR_CHECK;reason="OBJECT_CHECKING_PROXIMITY";motionAt=r.sampledMs;
-        }
-        return {};
-      }
-      if(state==NEAR_CHECK){state=DRIVE;reason="OBJECT_CHARGING";}
+      targetHeading=i.pose.heading-45.f*rad;
+      motionAt=i.now;state=ALIGN;reason="OBJECT_CLEAR_OBSTRUCTION";
+      return {95,-95};
     }
-    if(state==NEAR_CHECK)return {};
     const float correction=wall::limit(maze::wrap(targetHeading-i.pose.heading)*130,-70,70);
     return {140-correction,140+correction};
   }
 private:
   static constexpr float rad=maze::PI_F/180;
   static constexpr int spacing=3,count=2*RADAR_MAX_DEGREES/spacing+1;
-  struct Candidate { int rank=0;float width=0,x=0,y=0; } best;
+  struct Candidate { int rank=0;float width=0,x=0,y=0; };
   int16_t mm[count]={};
   uint16_t sweep=0;
-  unsigned sweeps=0;
   uint32_t aimedAt=0,lastSequence=0,motionAt=0;
   int index=0,segment=0,edgeDirection=1;
   float targetHeading=0;
   maze::Pose motionPose;
   void startSweep(const wall::Input& i){
-    ++sweeps;++sweep;index=segment=0;aimedAt=i.now;
+    ++sweep;index=segment=0;aimedAt=i.now;
     state=SCAN;reason="OBJECT_FRONT_SWEEP";radarAim(-RADAR_MAX_DEGREES);
   }
   void turn(const wall::Input& i,float degrees){
@@ -152,6 +125,7 @@ private:
     return shoulder-centre>=fmaxf(20,.035f*centre);
   }
   void selectTarget(const wall::Config& c,const wall::Input& i){
+    Candidate best;
     for(int n=0;n<count;){
       if(mm[n]<=0){++n;continue;}
       const int first=n++;
@@ -170,10 +144,6 @@ private:
       const float h=i.pose.heading;
       best={rank,width,i.pose.x+c.frontSensor*cosf(h)+mm[middle]*cosf(h+angle),
                        i.pose.y+c.frontSensor*sinf(h)+mm[middle]*sinf(h+angle)};
-    }
-    if(sweeps<3){
-      motionPose=i.pose;targetHeading=i.pose.heading;radarAim(0);
-      state=ADVANCE_TO_SCAN;reason="OBJECT_ADVANCE_TO_RESCAN";return;
     }
     targetHeading=i.pose.heading;
     if(best.rank){

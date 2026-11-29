@@ -103,7 +103,7 @@ bool startTournament(bool wallOnly) {
 bool startTournamentArena() {
   if (!startTournament(true)) return false;
   tournament.beginArenaEntry();
-  navigationState = "TOURNAMENT_ENTERING_ARENA";
+  navigationState = "TOURNAMENT_ARENA_ENTRY_LEFT";
   return true;
 }
 void startNavigation(Mode selected) {
