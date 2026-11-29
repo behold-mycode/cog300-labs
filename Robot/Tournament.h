@@ -37,7 +37,7 @@ public:
     const float travel=(odometry.pose.left+odometry.pose.right)*.5f;
     const float path=odometry.pose.path;
     const uint8_t tape=lineMask();
-    if(stage==WALL_STAGE && recovery==TRACK && !testOnly && !frontBlocked){
+    if(stage==WALL_STAGE && !testOnly && !exitArmed && recovery==TRACK && !frontBlocked){
       if(tape){floorPath=path;floorAt=millis();}
       else{
         if(motorLeft<=0 || motorRight<=0)floorAt=millis();
@@ -45,15 +45,15 @@ public:
         const float clearTime=1000.f*clearDistance/coursePace()+1000;
         if(path-floorPath>=clearDistance || millis()-floorAt>=clearTime)exitArmed=true;
       }
+    }
+    if(stage==WALL_STAGE && exitArmed && tape){
       // A longitudinal line may hit one IR sensor repeatedly. A cross-stripe
       // reaches both outside sensors, possibly a little apart on a diagonal.
-      if(exitArmed && tape){
-        if(!stripeMask || millis()-stripeAt>250){
-          stripeMask=0;stripeAt=millis();entryTravel=travel;
-        }
-        stripeMask|=tape;
+      if(!stripeMask || millis()-stripeAt>250){
+        stripeMask=0;stripeAt=millis();entryTravel=travel;
       }
-      if(exitArmed && tape && (stripeMask&5)==5){
+      stripeMask|=tape;
+      if((stripeMask&5)==5){
         stage=ENTRY;
       }
     }

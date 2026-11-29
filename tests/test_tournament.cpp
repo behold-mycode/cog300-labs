@@ -59,14 +59,25 @@ static void checkWall(bool left,bool fromWall=false){
   serviceAt(path+=3,1,70,12);
   assert(tournament.stage==Tournament::WALL_STAGE && radarBearing()==0);
   nowMs+=300;
-  serviceAt(path+=4,2,70,12);
-  assert(tournament.stage==Tournament::WALL_STAGE && radarBearing()==0);
-  const float firstContact=path; // Middle sensor, 160 ms before confirmation (outside sensors together).
-  serviceAt(path+=4,7,70,12);
+  const int front=left?-1:70;
+  const int side=fromWall?3:12;
+  if(fromWall){
+    for(int j=0;j<12 && strcmp(navigationState,"WALL_RECOVERY_REVERSE");++j)
+      serviceAt(path,0,front,side);
+    assert(!strcmp(navigationState,"WALL_RECOVERY_REVERSE"));
+  }else if(left){
+    serviceAt(path,0,front,side);
+    assert(!strcmp(navigationState,"TOURNAMENT_WAIT_CLEARANCE"));
+  }
+  serviceAt(path+=4,1,front,side);
+  assert(tournament.stage==Tournament::WALL_STAGE);
+  const float firstContact=path;
+  serviceAt(path+=4,4,front,side);
   assert(tournament.stage==Tournament::ENTRY);
-  assert(motorLeft==settings.power && motorRight==settings.power);
+  assert(wantedLeft==settings.power && wantedRight==settings.power);
   serviceAt(path+=14,7,70,12);serviceAt(path+=10,0,70,12);
-  assert(tournament.stage==Tournament::ENTRY_TURN && wantedLeft>0 && wantedRight>wantedLeft);
+  assert(tournament.stage==Tournament::ENTRY_TURN && wantedLeft>0 && wantedRight>0);
+  if(!fromWall)assert(wantedRight>wantedLeft);
   odometry.pose.heading+=maze::PI_F/9;
   serviceAt(path,0,70,12);
   assert(tournament.stage==Tournament::INSIDE);
