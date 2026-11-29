@@ -15,7 +15,7 @@ static void followCircle(float pace, float radius) {
   assert(startTournament(true));
   auto &p = odometry.pose;
   p = {};
-  p.y = -(radius + hardware::CAR.sideSonarY + 100);
+  p.y = -(radius + hardware::CAR.sideSonarY + 150);
   const auto car = hardware::CAR;
   float vl = 0, vr = 0, minGap = 1000, maxGap = 0, arc = 0,
         lastAngle = atan2f(p.y, p.x);
@@ -99,7 +99,7 @@ static void followStraight(float initialClearance) {
     const float ds=(vl+vr)*.0025f,dh=(vr-vl)*.005f/car.track;
     p.x+=ds*cosf(p.heading+dh*.5f);p.y+=ds*sinf(p.heading+dh*.5f);p.heading+=dh;
     p.left+=vl*.005f;p.right+=vr*.005f;p.path+=fabsf(ds);
-    if(k>800)assert(fabsf(-p.y-car.sideSonarY-100)<20);
+    if(k>800)assert(fabsf(-p.y-car.sideSonarY-150)<20);
   }
 }
 

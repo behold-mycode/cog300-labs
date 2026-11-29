@@ -14,7 +14,7 @@ static int straightPower(int pace,bool arena){
   else{
     assert(startTournament(true));
     nowMs+=500; // Let the newly centered front sonar settle.
-    wallFrame(0,10,80);
+    wallFrame(0,15,80);
   }
   return wantedRight;
 }
@@ -26,7 +26,7 @@ static void checkMaxStraightBalance(bool wall, bool fasterLeft){
   const float startLeft=odometry.pose.left,startRight=odometry.pose.right;
   for(int i=0;i<200;++i){
     nowMs+=10;
-    if(wall){acceptReading(1,10,580);acceptReading(0,80,4640);}
+    if(wall){acceptReading(1,15,870);acceptReading(0,80,4640);}
     serviceNavigation();serviceMotor();
     odometry.pose.left+=motorLeft*(fasterLeft?.020f:.016f);
     odometry.pose.right+=motorRight*(fasterLeft?.016f:.020f);
@@ -57,14 +57,14 @@ int main(){
   for(int n=0;n<10;++n){odometry.pose.left+=8;odometry.pose.right+=4;wallFrame(0,7,14);}
   assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT"));
   assert(motorLeft>motorRight && motorRight>0);
-  wallFrame(0,10,70);wallFrame(0,10,70);
+  wallFrame(0,15,70);wallFrame(0,15,70);
   assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL"));
-  for(int cm:{5,10,20}){
+  for(int cm:{5,10,15,20}){
     stopRobot();assert(startTournament(true));
     for(int j=0;j<20;++j){odometry.pose.left+=5;odometry.pose.right+=5;wallFrame(0,cm,80);}
     assert(mode==TOURNAMENT && wantedRight>0 && wantedLeft>0);
-    if(cm==5)assert(wantedLeft>wantedRight);
-    if(cm==10)assert(wantedLeft==wantedRight);
+    if(cm<15)assert(wantedLeft>wantedRight);
+    if(cm==15)assert(wantedLeft==wantedRight);
     if(cm==20)assert(wantedLeft<wantedRight);
   }
   wallFrame(0,60,25);
@@ -80,7 +80,7 @@ int main(){
     acceptReading(0,-1,0);serviceNavigation();serviceMotor();
     assert(!strcmp(navigationState,"TOURNAMENT_WAIT_CLEARANCE") && !motorDemandActive());
   }
-  wallFrame(0,10,70);
+  wallFrame(0,15,70);
   assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL"));
   nowMs+=STALE_MS;serviceNavigation();serviceMotor();
   assert(!motorDemandActive());
@@ -130,7 +130,7 @@ int main(){
   assert(spins>=2 && backups>=2);
   // Release the simulated wedge. If backing, finish the distance first.
   for(int n=0;n<60;++n){
-    nowMs+=10;acceptReading(0,80,4640);acceptReading(1,10,580);
+    nowMs+=10;acceptReading(0,80,4640);acceptReading(1,15,870);
     if(motorLeft<0 && motorRight<0){odometry.pose.left-=5;odometry.pose.right-=5;}
     serviceNavigation();serviceMotor();
   }

@@ -12,6 +12,12 @@ public:
     radarAim(0);
     sideSequence=sensorReading(1).sequence;
   }
+  void beginArenaEntry() {
+    testOnly = false;
+    stage = INSIDE;
+    entryTravel = (odometry.pose.left + odometry.pose.right) * .5f;
+    entryHeading = odometry.pose.heading;
+  }
   bool isWallTest() const{return testOnly;}
   bool atWall(){
     const auto side=leftWallReading(),front=radarReading();
@@ -39,29 +45,21 @@ public:
         stripeMask|=tape;
       }
       if(exitArmed && tape && (stripeMask&5)==5){
-        stage=ENTRY;entryPath=path;entryHeading=odometry.pose.heading;
+        stage=ENTRY;entryHeading=odometry.pose.heading;
         radarAim(0);stopMotor();
       }
     }
-    if(stage==ENTRY){
-      if(!tape){stage=INSIDE;entryPath=path;entryAt=millis();}
-    }
+    if(stage==ENTRY && !tape) beginArenaEntry();
     if(stage==ENTRY || stage==INSIDE){
-      auto front=radarReading();
-      // Measure from the trailing edge of the stripe. An obstruction or a
-      // new boundary can still end the crossing early.
-      if(stage==INSIDE && (path-entryPath>=500 || tape ||
-          (front.status==RANGE_VALID && front.cm<=18))){stopMotor();return true;}
-      if(stage==INSIDE && millis()-entryAt>=1000.f*500/(coursePace()*120/140)+2500){
-        stopRobot("Arena entry distance unconfirmed");return false;
-      }
+      const float travel = (odometry.pose.left + odometry.pose.right) * .5f;
+      if(stage==INSIDE && travel-entryTravel >= 600.f){stopMotor();return true;}
       float correction=wall::limit((entryHeading-odometry.pose.heading)*80,-30,30);
       driveArenaWheels(120-correction,120+correction);
       navigationState=stage==INSIDE?"TOURNAMENT_ENTERING_ARENA":"TOURNAMENT_CROSSING_STRIPE";return false;
     }
     const auto front = frontWallReading();
     const auto left = leftWallReading();
-    constexpr float targetCm = 10.f;
+    constexpr float targetCm = 15.f;
     constexpr float openingCm = 24.f;
     if (left.status != RANGE_VALID) {
       haveSide = false;
@@ -123,7 +121,8 @@ public:
       navigationState = direction > 0 ? "TOURNAMENT_FRONT_TURN_LEFT" : "TOURNAMENT_FRONT_TURN_RIGHT";
     } else if (openingSamples == 2) {
       outer = fminf(outer, 142.f);
-      steer = wall::limit((left.cm - targetCm) * .032f, .35f, 1.f);
+      // Corner steering is referenced to the opening threshold.
+      steer = wall::limit(.448f + (left.cm - openingCm) * .032f, .35f, 1.f);
       navigationState = "TOURNAMENT_STEER_LEFT";
     } else {
       if (left.status == RANGE_VALID) {
@@ -187,9 +186,9 @@ private:
   bool haveSide = false;
   float lastLeft = 10, rate = 0;
   bool testOnly=false,exitArmed=false,frontBlocked=false;
-  uint32_t floorAt=0,entryAt=0,sideSequence=0,leftAt=0,lastSideSequence=0;
+  uint32_t floorAt=0,sideSequence=0,leftAt=0,lastSideSequence=0;
   unsigned sideCount=0;
   uint8_t stripeMask=0;
   uint32_t stripeAt=0;
-  float floorPath=0,entryPath=0,entryHeading=0;
+  float floorPath=0,entryTravel=0,entryHeading=0;
 };

@@ -60,12 +60,10 @@ static void checkWall(bool left){
   assert(tournament.stage==Tournament::ENTRY);
   serviceAt(path+=14,7,70,12);serviceAt(path+=10,0,70,12);
   assert(tournament.stage==Tournament::INSIDE);
-  serviceAt(path+=125,0,40,12);assert(mode==TOURNAMENT);
-  if(left){
-    serviceAt(path+=374,0,30,12);
-    assert(tournament.stage==Tournament::INSIDE && mode==TOURNAMENT);
-  }
-  serviceAt(path+=left?1:5,0,left?30:18,12);
+  serviceAt(path+=5,1,15,12);
+  assert(mode==TOURNAMENT && wantedLeft>0 && wantedRight>0);
+  serviceAt(path+=594,0,15,12);assert(mode==TOURNAMENT);
+  serviceAt(path+=1,0,40,12);
   assert(mode==ARENA_SEARCH && search.state==arena::Search::SCAN);
 }
 static void scanScene(float path,bool wide){
@@ -118,6 +116,10 @@ int main(){
   checkWall(false);odometry.pose.heading=0;checkWall(true);
   char arenaOnly[]="TOURNAMENT ARENA";
   assert(processWirelessCommand(arenaOnly,wirelessControlToken()));
+  const float start=(odometry.pose.left+odometry.pose.right)*.5f;
+  serviceAt(start,0,17,90);assert(mode==TOURNAMENT && wantedLeft>0 && wantedRight>0);
+  serviceAt(start+599,1,17,90);assert(mode==TOURNAMENT);
+  serviceAt(start+600,0,100,90);assert(mode==ARENA_SEARCH);
   // A stationary scan must survive IR hits without restarting or driving.
   for(int n=0;n<12;++n){serviceAt(1000,1,100,90);assert(search.state==arena::Search::SCAN && !motorDemandActive());}
   scanScene(1000,false);

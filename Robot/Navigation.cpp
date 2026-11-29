@@ -100,6 +100,12 @@ bool startTournament(bool wallOnly) {
   navigationState=wallOnly?"WALL_TEST_STARTED":"TOURNAMENT_LINE";
   return true;
 }
+bool startTournamentArena() {
+  if (!startTournament(true)) return false;
+  tournament.beginArenaEntry();
+  navigationState = "TOURNAMENT_ENTERING_ARENA";
+  return true;
+}
 void startNavigation(Mode selected) {
   stopRobot();
   if(selected!=WALL_MAZE&&selected!=RACE&&selected!=MANUAL)wallNavigator.invalidate();

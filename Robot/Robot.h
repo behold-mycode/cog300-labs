@@ -107,6 +107,7 @@ void lineWirelessStatus(char* out,size_t size);
 void reportWireless();
 
 bool startTournament(bool wallOnly=false);
+bool startTournamentArena();
 inline bool independentRun(){return mode==TOURNAMENT || mode==ARENA_SEARCH || mode==LINE || mode==RADAR_SCAN;}
 void saveLinePace(int pace);int savedLinePace(unsigned slot=0);
 void saveModePace(unsigned slot,int pace);

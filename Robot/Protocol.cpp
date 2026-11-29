@@ -113,7 +113,7 @@ void processCommand(char* line) {
   }
   if(!strcmp(cmd,"TOURNAMENT") && (count==1 || (count==2 && (!strcmp(args[1],"LEFT") || !strcmp(args[1],"ARENA"))))){
     if(!wirelessDispatch && !controlSession){invalid();return;}
-    lastCommandOk=count==2 && !strcmp(args[1],"ARENA") ? startArenaSearch() : startTournament();
+    lastCommandOk=count==2 && !strcmp(args[1],"ARENA") ? startTournamentArena() : startTournament();
     Serial.println(lastCommandOk?F("OK TOURNAMENT"):F("ERROR TOURNAMENT"));return;
   }
   if (!strcmp(cmd,"ARENA") && (count==1 || count==2)) {
