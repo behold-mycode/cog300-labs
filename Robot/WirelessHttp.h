@@ -59,7 +59,7 @@ class Request {
   for(size_t j=0;j<length;++j)if(b[j]<32||b[j]>126)return false;
   // Explicit allowlist prevents network joystick/test commands and session changes.
   const char*allowed[]={"ARENA ","LINECFG ","LINESPEED ","LINEMOTOR "};
-  bool ok=!strcmp(b,"WALLTEST")||!strcmp(b,"WALLTEST LEFT")||!strcmp(b,"TOURNAMENT")||!strcmp(b,"TOURNAMENT ARENA")||!strcmp(b,"TOURNAMENT LEFT")||!strcmp(b,"ARENA")||!strcmp(b,"RADAR SCAN")||!strcmp(b,"PROFILE COURSE")||!strcmp(b,"PROFILE FASTER")||!strcmp(b,"STOP")||!strcmp(b,"CLAIM")||!strcmp(b,"RELEASE")||!strcmp(b,"HEARTBEAT")||!strcmp(b,"MODE LINE");
+  bool ok=!strcmp(b,"STRAIGHTTEST")||!strcmp(b,"TOURNAMENT WALL")||!strcmp(b,"WALLTEST")||!strcmp(b,"WALLTEST LEFT")||!strcmp(b,"TOURNAMENT")||!strcmp(b,"TOURNAMENT ARENA")||!strcmp(b,"TOURNAMENT LEFT")||!strcmp(b,"ARENA")||!strcmp(b,"RADAR SCAN")||!strcmp(b,"PROFILE COURSE")||!strcmp(b,"PROFILE FASTER")||!strcmp(b,"STOP")||!strcmp(b,"CLAIM")||!strcmp(b,"RELEASE")||!strcmp(b,"HEARTBEAT")||!strcmp(b,"MODE LINE");
   for(auto a:allowed)if(!strncmp(b,a,strlen(a)))ok=true;
   if(!ok)return false;
   memcpy(out,b,length+1);return true;

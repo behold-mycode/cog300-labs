@@ -1,6 +1,16 @@
 #define ROBOT_EIGHT_CELL_PROFILE 1
 #include "firmware_fixture.h"
 #include <cstring>
+#include "../Robot/WirelessHttp.h"
+
+static bool postDriveButton(const char* text){
+  wireless::Request request;
+  char packet[200],cmd[96];
+  snprintf(packet,sizeof(packet),"POST /command HTTP/1.1\r\nX-Robot-Control: 1\r\nX-Robot-Token: %lu\r\nContent-Length: %zu\r\n\r\n%s",
+           (unsigned long)wirelessControlToken(),strlen(text),text);
+  for(const char* p=packet;*p;++p)request.feed(*p);
+  return request.command(cmd) && processWirelessCommand(cmd,request.token());
+}
 
 static bool backing=false;
 static void serviceAt(float path,int tapeMask,int headCm,int sideCm){
@@ -16,7 +26,7 @@ static void serviceAt(float path,int tapeMask,int headCm,int sideCm){
 static void checkWall(bool left,bool fromWall=false){
   stopRobot();applyCourseProfile(left);tape(5);
   char start[32];strcpy(start,fromWall?"TOURNAMENT WALL":left?"TOURNAMENT LEFT":"TOURNAMENT");
-  assert(processWirelessCommand(start,wirelessControlToken()));
+  assert(postDriveButton(start));
   assert(mode==TOURNAMENT && lineFollower.config.cruiseSpeed==(left?170:142) &&
          lineFollower.config.correctionSpeed==(left?114:95) &&
          lineFollower.config.captureSpeed==(left?95:79));
@@ -119,6 +129,9 @@ int main(){
   assert(rightPulse==900 && centrePulse==1500 && leftPulse==2000);
   char claim[]="CLAIM";
   assert(processWirelessCommand(claim,0));
+  assert(postDriveButton("STRAIGHTTEST"));
+  serviceMotor();assert(motorLeft==settings.power && motorRight==settings.power);
+  nowMs+=1001;serviceMotor();assert(!motorDemandActive());
   for(bool left:{false,true}){
     char wallOnly[16];strcpy(wallOnly,left?"WALLTEST LEFT":"WALLTEST");
     assert(processWirelessCommand(wallOnly,wirelessControlToken()));
