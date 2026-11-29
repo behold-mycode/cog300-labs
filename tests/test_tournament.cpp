@@ -13,21 +13,25 @@ static void serviceAt(float path,int tapeMask,int headCm,int sideCm){
   acceptReading(0,headCm,headCm*58);acceptReading(1,sideCm,sideCm*58);
   serviceNavigation();serviceMotor();
 }
-static void checkWall(bool left){
+static void checkWall(bool left,bool fromWall=false){
   stopRobot();applyCourseProfile(left);tape(5);
-  char start[32];strcpy(start,left?"TOURNAMENT LEFT":"TOURNAMENT");
+  char start[32];strcpy(start,fromWall?"TOURNAMENT WALL":left?"TOURNAMENT LEFT":"TOURNAMENT");
   assert(processWirelessCommand(start,wirelessControlToken()));
   assert(mode==TOURNAMENT && lineFollower.config.cruiseSpeed==(left?170:142) &&
          lineFollower.config.correctionSpeed==(left?114:95) &&
          lineFollower.config.captureSpeed==(left?95:79));
-  serviceAt(0,2,80,20);
-  for(int n=0;n<12;++n)serviceNavigation();
-  assert(tournament.stage==Tournament::LINE_STAGE);
-  if(left){
-    serviceAt(10,2,80,-1);
-    nowMs+=200; // Let the forward head finish centering after the arena run.
-    serviceAt(20,2,22,20);
-  }else serviceAt(20,2,80,20);
+  if(fromWall){
+    assert(!tournament.isWallTest() && !strcmp(runName(),"TOURNAMENT_WALL"));
+  }else{
+    serviceAt(0,2,80,20);
+    for(int n=0;n<12;++n)serviceNavigation();
+    assert(tournament.stage==Tournament::LINE_STAGE);
+    if(left){
+      serviceAt(10,2,80,-1);
+      nowMs+=200; // Let the forward head finish centering after the arena run.
+      serviceAt(20,2,22,20);
+    }else serviceAt(20,2,80,20);
+  }
   assert(tournament.stage==Tournament::WALL_STAGE);
   float path=20;
   for(int n=0;n<10;++n)serviceAt(path+=4,2,radarBearing()==90?19:60,12);
@@ -108,7 +112,7 @@ int main(){
     stopRobot();
     odometry.pose.path=0;
   }
-  assert(startTournament(true));
+  assert(startTournament(TournamentStart::WallTest));
   auto sideEcho=[](int cm,unsigned width){
     nowMs+=160;
     char heartbeat[]="HEARTBEAT";
@@ -134,7 +138,7 @@ int main(){
   sideEcho(-1,80); // Completed echo below the measurable range.
   assert(!strcmp(navigationState,"TOURNAMENT_STEER_RIGHT"));
   stopRobot();
-  checkWall(false);odometry.pose.heading=0;checkWall(true);
+  checkWall(false);odometry.pose.heading=0;checkWall(true);odometry.pose.heading=0;checkWall(false,true);
   char arenaOnly[]="TOURNAMENT ARENA";
   assert(processWirelessCommand(arenaOnly,wirelessControlToken()));
   const float start=(odometry.pose.left+odometry.pose.right)*.5f;

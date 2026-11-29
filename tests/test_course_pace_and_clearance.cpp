@@ -12,7 +12,7 @@ static int straightPower(int pace,bool arena){
   stopRobot();(arena?arenaSpeed:wallSpeed)=pace;lineWheels.reset();
   if(arena){assert(startArenaSearch());driveArenaWheels(140,140);}
   else{
-    assert(startTournament(true));
+    assert(startTournament(TournamentStart::WallTest));
     nowMs+=500; // Let the newly centered front sonar settle.
     wallFrame(0,10,80);
   }
@@ -21,7 +21,7 @@ static int straightPower(int pace,bool arena){
 // Feed unequal wheel travel through the real MAX control paths.
 static void checkMaxStraightBalance(bool wall, bool fasterLeft){
   stopRobot();nowMs+=SETTLE_MS;tape(5);
-  if(wall){wallSpeed=601;assert(startTournament(true));}
+  if(wall){wallSpeed=601;assert(startTournament(TournamentStart::WallTest));}
   else{configureFullLinePower(false);startNavigation(LINE);assert(mode==LINE);}
   const float startLeft=odometry.pose.left,startRight=odometry.pose.right;
   for(int i=0;i<200;++i){
@@ -48,7 +48,7 @@ int main(){
     else assert(wantedRight>wantedLeft && wantedLeft>0);
   }
   const int cruisePwm=straightPower(351,false);
-  stopRobot();assert(startTournament(true));nowMs+=500;
+  stopRobot();assert(startTournament(TournamentStart::WallTest));nowMs+=500;
   wallFrame(0,12,80);
   assert(wantedRight==cruisePwm && wantedLeft<wantedRight);
   char claim[]="CLAIM",wall[]="WALLSPEED 480",arena[]="ARENASPEED MAX",line[]="LINESPEED 200";
@@ -57,7 +57,7 @@ int main(){
   for(char* cmd:{wall,arena,line})assert(processWirelessCommand(cmd,token));
   assert(savedLinePace()==200 && savedLinePace(1)==480 && savedLinePace(2)==601);
   assert(savedWallDistanceCm()==10);
-  assert(startTournament(true));
+  assert(startTournament(TournamentStart::WallTest));
   char distance[]="WALLDIST 15";
   assert(processWirelessCommand(distance,token));
   assert(mode==TOURNAMENT && wallDistanceCm==15 && savedWallDistanceCm()==15);
@@ -72,7 +72,7 @@ int main(){
   assert(!strcmp(navigationState,"TOURNAMENT_STEER_LEFT"));
   assert(savedWallDistanceCm()==10);
   stopRobot();
-  assert(startTournament(true));
+  assert(startTournament(TournamentStart::WallTest));
   nowMs+=1000; // Allow the front sonar to settle after the earlier arena setup.
   for(int n=0;n<10;++n){odometry.pose.left+=8;odometry.pose.right+=4;wallFrame(0,7,14);}
   assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT"));
@@ -80,7 +80,7 @@ int main(){
   wallFrame(0,10,70);wallFrame(0,10,70);
   assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL"));
   for(int cm:{5,10,15,20}){
-    stopRobot();assert(startTournament(true));
+    stopRobot();assert(startTournament(TournamentStart::WallTest));
     for(int j=0;j<20;++j){odometry.pose.left+=5;odometry.pose.right+=5;wallFrame(0,cm,80);}
     assert(mode==TOURNAMENT && wantedRight>0 && wantedLeft>0);
     if(cm<10)assert(wantedLeft>wantedRight);
@@ -101,7 +101,7 @@ int main(){
     wallFrame(0,60,25);
   }
   assert(!strcmp(navigationState,"WALL_RECOVERY_REVERSE"));
-  stopRobot();assert(startTournament(true));nowMs+=600;
+  stopRobot();assert(startTournament(TournamentStart::WallTest));nowMs+=600;
   wallFrame(0,7,8);
   assert(!strcmp(navigationState,"TOURNAMENT_FRONT_TURN_RIGHT") && wantedRight==0);
   for(int i=0;i<8;++i){
@@ -119,7 +119,7 @@ int main(){
   token=wirelessControlToken();
   char slow[]="WALLSPEED 30";
   assert(processWirelessCommand(slow,token) && wallSpeed==WALL_MIN_PACE);
-  assert(startTournament(true));
+  assert(startTournament(TournamentStart::WallTest));
   for(int i=0;i<12;++i){
     odometry.pose.left+=60;odometry.pose.right+=55;
     wallFrame(0,7,14);
@@ -131,7 +131,7 @@ int main(){
   // Near the left wall with clear space ahead and a mechanically stuck
   // outside wheel. Exercise the same navigation and motor cadence as the car.
   wallSpeed=142;
-  assert(startTournament(true));nowMs+=600;
+  assert(startTournament(TournamentStart::WallTest));nowMs+=600;
   for(int n=0;n<50;++n){
     nowMs+=10;
     if(n%14==0){acceptReading(0,80,4640);acceptReading(1,3,174);}
@@ -165,7 +165,7 @@ int main(){
   }
   assert(!strcmp(navigationState,"TOURNAMENT_LEFT_WALL") && motorLeft>0 && motorRight>0);
   stopRobot();
-  assert(startTournament(true));nowMs+=600;
+  assert(startTournament(TournamentStart::WallTest));nowMs+=600;
   for(int n=0;n<60;++n){
     nowMs+=10;
     if(n%14==0){acceptReading(0,80,4640);acceptReading(1,60,3480);}
@@ -173,7 +173,7 @@ int main(){
   }
   assert(!strcmp(navigationState,"WALL_RECOVERY_REVERSE"));
   stopRobot();
-  assert(startTournament(true));nowMs+=600;
+  assert(startTournament(TournamentStart::WallTest));nowMs+=600;
   for(int n=0;n<66;++n){
     nowMs+=10;
     if(n%14==0){acceptReading(0,80,4640);acceptReading(1,3,174);}
@@ -189,7 +189,7 @@ int main(){
   stopRobot();
   for(bool wall:{false,true})for(bool fasterLeft:{false,true})checkMaxStraightBalance(wall,fasterLeft);
   // For a straight-to-right pivot, only the reversing bridge waits.
-  stopRobot();assert(startTournament(true));nowMs+=SETTLE_MS;
+  stopRobot();assert(startTournament(TournamentStart::WallTest));nowMs+=SETTLE_MS;
   requestMotor(150,150);serviceMotor();
   requestMotor(150,-150);serviceMotor();assert(motorLeft==150 && motorRight==0);
   nowMs+=SETTLE_MS;serviceMotor();assert(motorLeft==150 && motorRight==-150);

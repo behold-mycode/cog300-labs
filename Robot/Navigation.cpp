@@ -85,25 +85,24 @@ void stopRobot(const char* cause) {
   cancelNavigation();stopMotor();
 }
 bool wallFollowingActive(){return mode==TOURNAMENT && tournament.stage==Tournament::WALL_STAGE;}
-bool startTournament(bool wallOnly) {
+bool startTournament(TournamentStart start) {
   if(lineTapeLevel<0)lineTapeLevel=0; // Installed IR modules read LOW on tape.
   stalledWheels=0;
   const bool previous=lineFollower.config.allowOffTapeStart;
   lineFollower.config.allowOffTapeStart=true;
   stopRobot();
   wallNavigator.invalidate();
-  if(!wallOnly)lineFollower.begin(lineInput());
+  if(start==TournamentStart::Line)lineFollower.begin(lineInput());
   lineFollower.config.allowOffTapeStart=previous;
   radarEnable();
   if(!radarReady()){stopRobot();navigationState="TOURNAMENT_SERVO_REQUIRED";return false;}
-  tournament.begin(wallOnly);mode=TOURNAMENT;
-  navigationState=wallOnly?"WALL_TEST_STARTED":"TOURNAMENT_LINE";
-  return true;
-}
-bool startTournamentArena() {
-  if (!startTournament(true)) return false;
-  tournament.beginArenaEntry();
-  navigationState = "TOURNAMENT_ARENA_ENTRY_LEFT";
+  tournament.begin(start);mode=TOURNAMENT;
+  switch(start){
+    case TournamentStart::Line: navigationState="TOURNAMENT_LINE";break;
+    case TournamentStart::Wall: navigationState="TOURNAMENT_WALL_ENTRY";break;
+    case TournamentStart::WallTest: navigationState="WALL_TEST_STARTED";break;
+    case TournamentStart::Arena: navigationState="TOURNAMENT_ARENA_ENTRY_LEFT";break;
+  }
   return true;
 }
 void startNavigation(Mode selected) {

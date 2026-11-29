@@ -23,7 +23,7 @@ bool processWirelessCommand(char* line,uint32_t token){
   if(!wifiToken||token!=wifiToken)return false;
   if(!strcmp(line,"HEARTBEAT")){wifiLastControl=millis();return true;}
   if(!strcmp(line,"RELEASE")){if(!independentRun())stopRobot();releaseWirelessControl();return true;}
-  bool allowed=!strcmp(line,"STRAIGHTTEST")||!strcmp(line,"WALLTEST")||!strcmp(line,"WALLTEST LEFT")||!strcmp(line,"TOURNAMENT")||!strcmp(line,"TOURNAMENT ARENA")||!strcmp(line,"TOURNAMENT LEFT")||!strcmp(line,"ARENA")||!strcmp(line,"RADAR SCAN")||!strncmp(line,"ARENA ",6)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
+  bool allowed=!strcmp(line,"STRAIGHTTEST")||!strcmp(line,"WALLTEST")||!strcmp(line,"WALLTEST LEFT")||!strcmp(line,"TOURNAMENT")||!strcmp(line,"TOURNAMENT WALL")||!strcmp(line,"TOURNAMENT ARENA")||!strcmp(line,"TOURNAMENT LEFT")||!strcmp(line,"ARENA")||!strcmp(line,"RADAR SCAN")||!strncmp(line,"ARENA ",6)||!strcmp(line,"PROFILE COURSE")||!strcmp(line,"PROFILE FASTER")||!strcmp(line,"MODE LINE")||!strncmp(line,"LINECFG ",8)||
     !strncmp(line,"WALLDIST ",9)||!strncmp(line,"WALLSPEED ",10)||!strncmp(line,"ARENASPEED ",11)||!strncmp(line,"LINESPEED ",10)||!strncmp(line,"LINEMOTOR ",10);
   if(!allowed)return false;
   bool starting=!strcmp(line,"MODE LINE");
@@ -108,12 +108,15 @@ void processCommand(char* line) {
   }
   if(!strcmp(cmd,"WALLTEST") && (count==1 || (count==2 && !strcmp(args[1],"LEFT")))){
     if(!wirelessDispatch && !controlSession){invalid();return;}
-    lastCommandOk=startTournament(true);
+    lastCommandOk=startTournament(TournamentStart::WallTest);
     Serial.println(lastCommandOk?F("OK WALLTEST"):F("ERROR WALLTEST"));return;
   }
-  if(!strcmp(cmd,"TOURNAMENT") && (count==1 || (count==2 && (!strcmp(args[1],"LEFT") || !strcmp(args[1],"ARENA"))))){
+  if(!strcmp(cmd,"TOURNAMENT") && (count==1 || (count==2 && (!strcmp(args[1],"LEFT") || !strcmp(args[1],"WALL") || !strcmp(args[1],"ARENA"))))){
     if(!wirelessDispatch && !controlSession){invalid();return;}
-    lastCommandOk=count==2 && !strcmp(args[1],"ARENA") ? startTournamentArena() : startTournament();
+    TournamentStart start=TournamentStart::Line;
+    if(count==2 && !strcmp(args[1],"WALL"))start=TournamentStart::Wall;
+    if(count==2 && !strcmp(args[1],"ARENA"))start=TournamentStart::Arena;
+    lastCommandOk=startTournament(start);
     Serial.println(lastCommandOk?F("OK TOURNAMENT"):F("ERROR TOURNAMENT"));return;
   }
   if (!strcmp(cmd,"ARENA") && (count==1 || count==2)) {

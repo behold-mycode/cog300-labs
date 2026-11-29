@@ -17,6 +17,8 @@ The [Robot folder](Robot/) contains the firmware. Start with [HardwareProfile.h]
 
 The [controller folder](controller/) contains the USB GUI and serial connection code. Run `python3 controller/controller.py --demo` to try GUI changes without connecting the car.
 
+Use **Start tournament from line** for the full course. **Start tournament from wall** starts alongside the left wall and continues through the exit stripe into arena search. **Test wall following** runs the wall stage alone.
+
 ## Tournament wall recovery
 
 **Test wall following** uses the fixed left sonar to track a 10 cm gap by default. In Driving controls, release the **Wall distance** slider to apply a target from 8 to 20 cm. The board saves the value across restarts. With a clear front and a measured wall, gentle corrections keep the outside wheel at the selected wall pace and trim the inside wheel. Below 8 cm the car tightens its right turn. At 3 cm the right wheel stops. If the powered left wheel stalls during a right correction, or near-contact readings persist, the car spins right with the wheels powered in opposite directions. A left opening must be visible while the front is clear for it to justify a left turn when the front closes. A left turn backs out if the outside wheel stalls or if front clearance fails to improve by 3 cm in 600 ms. Each spin wheel drops to PWM 120 after its first 5 mm of reported travel. If either wheel fails to move within 450 ms, or clearance has not returned after 750 ms, both wheels reverse until either wheel travels 65 mm or 900 ms elapse. The car then retries the spin. The phone displays `WALL_RECOVERY_SPIN_RIGHT` or `WALL_RECOVERY_REVERSE` during these maneuvers.

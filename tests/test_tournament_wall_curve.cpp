@@ -12,7 +12,7 @@ static void followCircle(float pace, float radius) {
   wallSpeed=pace;
   if (pace == 601)
     configureFullLinePower(false);
-  assert(startTournament(true));
+  assert(startTournament(TournamentStart::WallTest));
   auto &p = odometry.pose;
   p = {};
   p.y = -(radius + hardware::CAR.sideSonarY + 100);
@@ -77,7 +77,7 @@ static void followStraight(float initialClearance) {
   serviceOdometry();
   tape(7);
   wallSpeed=300;
-  assert(startTournament(true));
+  assert(startTournament(TournamentStart::WallTest));
   auto& p=odometry.pose;
   p={};
   const auto& car=hardware::CAR;

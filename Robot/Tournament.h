@@ -4,10 +4,11 @@
 class Tournament {
 public:
   enum Stage { LINE_STAGE, WALL_STAGE, ENTRY, ENTRY_TURN, INSIDE } stage=LINE_STAGE;
-  void begin(bool wallOnly){
+  void begin(TournamentStart start){
     *this=Tournament();
-    testOnly=wallOnly;
-    if(testOnly)stage=WALL_STAGE;
+    testOnly=start==TournamentStart::WallTest;
+    if(testOnly || start==TournamentStart::Wall)stage=WALL_STAGE;
+    if(start==TournamentStart::Arena)beginArenaEntry();
     floorAt=millis();floorPath=odometry.pose.path;
     radarAim(0);
     sideSequence=sensorReading(1).sequence;
