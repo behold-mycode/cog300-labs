@@ -78,7 +78,23 @@ static void scanScene(float path,bool wide){
     serviceAt(path,0,range,90);
   }
 }
+static void checkTargetRange(){
+  int16_t mm[arena::Search::count];
+  for(auto& r:mm)r=4000;
+  for(int i=8;i<=18;++i)mm[i]=3400;
+  assert(arena::Search::choose(mm).rank==0);
+  for(int range:{800,2600,3000,3001}){
+    for(int i=35;i<=39;++i)mm[i]=range;
+    const auto candidate=arena::Search::choose(mm);
+    if(range>3000)assert(candidate.rank==0);
+    else {
+      assert(candidate.rank==3 && candidate.range==range);
+      assert(candidate.first==35 && candidate.last==39);
+    }
+  }
+}
 int main(){
+  checkTargetRange();
   setup();serviceOdometry();
   assert(rightPulse==900 && centrePulse==1500 && leftPulse==2000);
   char claim[]="CLAIM";

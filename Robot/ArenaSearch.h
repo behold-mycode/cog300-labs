@@ -133,6 +133,10 @@ public:
       const int first=n++;
       while(n<count && adjacent(mm[n-1],mm[n],spacing))++n;
       const int middle=(first+n-1)/2;
+      // Gate only the candidate's reported range. Farther echoes stay in
+      // the sweep for surface grouping, foreground edges and the radar plot.
+      constexpr int maxTargetMm = 3000;
+      if(mm[middle]>maxTargetMm)continue;
       const float angle=(-RADAR_MAX_DEGREES+(first+n-1)*spacing*.5f)*rad;
       const float width=2*mm[middle]*sinf((n-first)*spacing*rad*.5f);
       const bool left=n==count,right=first==0;

@@ -28,3 +28,5 @@ After the exit stripe clears, the car turns left approximately 30° using its en
 Each arena pass takes one stationary sweep. The car aligns to the selected bearing or proceeds straight when the sweep shows no candidate. A fresh centred reading within 12 cm turns the car aside within the same pass. Tape triggers a retreat and an inward turn before the next pass. The trial right servo endpoint is 900 µs, with centre at 1500 µs and left at 2000 µs. Check the physical sweep on the mounted bracket.
 
 The phone radar retains the last completed sweep while the car drives. Orange marks the selected group and a square marks its centre. The readout reports the selected bearing, commanded drive heading and encoder-estimated heading change since the scan. **Scan in place** applies the same selection with the wheels idle.
+
+Arena target selection accepts groups whose middle return is at most 3 m away. Valid echoes out to 4 m remain visible and help identify where nearer surfaces end.
