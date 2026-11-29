@@ -10,7 +10,11 @@ public:
     if(testOnly || start==TournamentStart::Wall)stage=WALL_STAGE;
 
     floorAt=millis();floorPath=odometry.pose.path;
-    if(start==TournamentStart::Arena)beginArenaEntry();
+    if(start==TournamentStart::Arena){
+      entryTravel=(odometry.pose.left+odometry.pose.right)*.5f;
+      stage=ENTRY;
+      if(!lineMask())beginArenaEntry();
+    }
     else radarAim(0);
     sideSequence=sensorReading(1).sequence;
   }
@@ -18,7 +22,6 @@ public:
     testOnly = false;
     stage = ENTRY_TURN;
     entryHeading = odometry.pose.heading + maze::PI_F / 9.f;
-    entryTravel = (odometry.pose.left + odometry.pose.right) * .5f;
     startEntrySweep();
   }
   bool isWallTest() const{return testOnly;}
@@ -31,6 +34,7 @@ public:
     stage=WALL_STAGE;floorAt=millis();floorPath=odometry.pose.path;return true;
   }
   bool wallStep(uint32_t leftQuietMs, uint32_t rightQuietMs) {
+    const float travel=(odometry.pose.left+odometry.pose.right)*.5f;
     const float path=odometry.pose.path;
     const uint8_t tape=lineMask();
     if(stage==WALL_STAGE && recovery==TRACK && !testOnly && !frontBlocked){
@@ -44,18 +48,34 @@ public:
       // A longitudinal line may hit one IR sensor repeatedly. A cross-stripe
       // reaches both outside sensors, possibly a little apart on a diagonal.
       if(exitArmed && tape){
-        if(!stripeMask || millis()-stripeAt>250){stripeMask=0;stripeAt=millis();}
+        if(!stripeMask || millis()-stripeAt>250){
+          stripeMask=0;stripeAt=millis();entryTravel=travel;
+        }
         stripeMask|=tape;
       }
       if(exitArmed && tape && (stripeMask&5)==5){
-        stage=ENTRY;entryHeading=odometry.pose.heading;
-        radarAim(0);stopMotor();
+        stage=ENTRY;
       }
     }
-    if(stage==ENTRY && !tape) beginArenaEntry();
-    const float travel=(odometry.pose.left+odometry.pose.right)*.5f;
-    if((stage==ENTRY_TURN || stage==INSIDE) && travel-entryTravel>=800.f){
+    const float entered=travel-entryTravel;
+    if((stage==ENTRY || stage==ENTRY_TURN || stage==INSIDE) && entered>=200.f){
       stopMotor();return true;
+    }
+    if(stage==ENTRY){
+      if(tape){
+        requestMotor(settings.power,settings.power);
+        navigationState="TOURNAMENT_CROSSING_STRIPE";return false;
+      }
+      stripeClearedAt=entered;
+      beginArenaEntry();
+    }
+    // The IR sensors clear the stripe about 150 mm before the drive axle.
+    // Keep both bridges at the configured ceiling as the tyres cross it.
+    if((stage==ENTRY_TURN || stage==INSIDE) &&
+       entered>=hardware::CAR.floorSensorOffset-15.f &&
+       entered<=hardware::CAR.floorSensorOffset+stripeClearedAt+15.f){
+      requestMotor(settings.power,settings.power);
+      navigationState="TOURNAMENT_CROSSING_STRIPE";return false;
     }
     if(stage==ENTRY_TURN){
       const float error=maze::wrap(entryHeading-odometry.pose.heading);
@@ -66,10 +86,10 @@ public:
       }
       stage=INSIDE;
     }
-    if(stage==ENTRY || stage==INSIDE){
+    if(stage==INSIDE){
       float correction=wall::limit(maze::wrap(entryHeading-odometry.pose.heading)*80,-30,30);
       driveArenaWheels(120-correction,120+correction);
-      navigationState=stage==INSIDE?"TOURNAMENT_ENTERING_ARENA":"TOURNAMENT_CROSSING_STRIPE";return false;
+      navigationState="TOURNAMENT_ENTERING_ARENA";return false;
     }
     const auto front = frontWallReading();
     const auto left = leftWallReading();
@@ -230,5 +250,5 @@ private:
   unsigned sideCount=0;
   uint8_t stripeMask=0;
   uint32_t stripeAt=0;
-  float floorPath=0,entryTravel=0,entryHeading=0;
+  float floorPath=0,entryTravel=0,entryHeading=0,stripeClearedAt=0;
 };

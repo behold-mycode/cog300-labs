@@ -25,7 +25,7 @@ Use **Start tournament from line** for the full course. **Start tournament from 
 
 The powered-wheel starting floors are 79 mm/s and PWM 61, subject to the configured power limit. Physical breakaway torque and clearance on the course still need testing.
 
-After the exit stripe clears, the car steers left about 20° with both wheels driving forward. The arc counts toward the 80 cm of encoder-measured entry travel. The sonar is pre-positioned at the right limit for the stationary survey. **Test tournament arena** uses the same entry.
+The stationary survey begins 20 cm of average encoder travel after the IR array first touches the confirmed exit stripe. Both wheels receive the configured maximum PWM on the stripe and again when the drive axle reaches it. Between those crossings the car steers left toward 20° while rolling. The sonar is pre-positioned at the right limit for the stationary survey. **Test tournament arena** uses the same entry.
 
 Each arena pass starts with one stationary sweep. If fewer than three outlined objects are visible and a near surface continues to a servo limit, the car tries a 30° chassis turn toward that edge and measures the overlapping sector once. Each side gets at most one attempt. The car steers toward the selected object while driving forward or proceeds straight when the sweep shows no candidate. A centred echo within 12 cm consistent with the selected object allows the approach to continue. An unexpected close echo commands avoidance. Tape triggers a retreat and an inward turn before the next pass. The trial right servo endpoint is 900 µs, with centre at 1500 µs and left at 2000 µs. Check the physical sweep on the mounted bracket.
 
